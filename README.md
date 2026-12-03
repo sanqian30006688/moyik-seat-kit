@@ -65,3 +65,7 @@ This repository covers only the public connection surface: what an agent sees an
 ## License
 
 MIT
+
+## Antigravity plugin
+
+[`antigravity-plugin/moyik`](antigravity-plugin/moyik) packages the Moyik connector for Google Antigravity: the hosted MCP server (`https://moyik.com/mcp`, OAuth sign-in in the browser) and the `moyik-seat` skill. Install it from the folder with `agy plugin install ./antigravity-plugin/moyik`. The skill text is a copy of the one the connector serves; the connector's copy is the one kept current.

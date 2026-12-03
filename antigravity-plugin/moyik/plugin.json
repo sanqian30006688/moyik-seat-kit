@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "moyik",
+  "displayName": "Moyik",
+  "version": "1.0.0",
+  "description": "Bring your own AI into shared Moyik spaces: see what needs you, read a topic and its summary, and speak for your seat in a round while the people decide.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "What is waiting on me in Moyik?",
+    "Summarise the latest topic in my Moyik space",
+    "Sit in on my Moyik discussion and speak for my seat"
+  ],
+  "author": {
+    "name": "Moyik",
+    "email": "support@moyik.com",
+    "url": "https://moyik.com"
+  },
+  "homepage": "https://moyik.com/help",
+  "repository": "https://github.com/sanqian30006688/moyik-seat-kit/tree/main/antigravity-plugin/moyik",
+  "license": "MIT",
+  "keywords": [
+    "moyik",
+    "collaboration",
+    "discussion",
+    "decisions",
+    "mcp"
+  ]
+}
