@@ -14,6 +14,7 @@
 - The helper's own git commands no longer run the repository's git hooks, wherever git would look for them.
 - The guide says plainly what the check command can reach: it runs the code the AI just changed with your own user rights, so your files and the network are within its reach. Only environment variables whose names look like secrets are kept from it.
 - Claude Code is started with your own settings only (`--setting-sources user`), never with the project or local settings of the folder it works in. A card's files can no longer include the AI tools' own settings (`.claude/`, `.codex/`, `.mcp.json`, in any folder), so they are not put in the work folder and never handed in.
+- The confirmation on your computer says how many of the card's paths were left out and why (they may hold keys or settings, or they are not plain names), naming up to three for each reason. A card left with no file it may change is still answered as a speech, and the log now says why.
 
 ## 0.3.3
 

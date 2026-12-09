@@ -68,12 +68,20 @@ export function readCard(text, turnId) {
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(base) || base.includes('..') || base.startsWith('-')) return null;
   const sha = data.repo.base_sha ? String(data.repo.base_sha) : '';
   if (sha && !/^[0-9a-f]{7,40}$/.test(sha)) return null;
-  const safePath = (p) => plainPath(p) && !isSensitive(p);
-  const scope = Array.isArray(data.card.scope) ? data.card.scope.map(String).filter(safePath) : [];
-  const context = Array.isArray(data.card.context) ? data.card.context.map(String).filter(safePath) : [];
+  // The paths not taken are kept with the reason, so the owner can be told before anything runs.
+  const leftOut = new Map();
+  const take = (list) =>
+    (Array.isArray(list) ? list.map(String) : []).filter((p) => {
+      const why = isSensitive(p) ? 'sensitive' : plainPath(p) ? '' : 'odd';
+      if (why) leftOut.set(p, why);
+      return !why;
+    });
+  const scope = take(data.card.scope);
+  const context = take(data.card.context);
   return {
     step: data.step === 'review' ? 'review' : 'write',
     context,
+    leftOut: [...leftOut].map(([path, why]) => ({ path, why })),
     id: String(data.card.id ?? ''),
     title: String(data.card.title ?? ''),
     goal: String(data.card.goal ?? ''),

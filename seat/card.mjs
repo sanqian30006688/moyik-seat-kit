@@ -125,6 +125,25 @@ function shown(text, max) {
   return chars.length <= max ? chars.join('') : `${chars.slice(0, max).join('')}…（后面还有 ${chars.length - max} 个字没有显示，全文在 Moyik 的卡片上）`;
 }
 
+const LEFT_OUT = { sensitive: '可能存有密钥或 git、CI、AI 工具的设置', odd: '不是普通的名字' };
+
+/** The card's paths the helper did not take, grouped by why: up to three of each by name, or only how many. */
+export function leftOutText(leftOut, { named = true } = {}) {
+  const name = (p) => {
+    const chars = [...oneLine(p, Infinity)];
+    return chars.length > 60 ? `${chars.slice(0, 60).join('')}…` : chars.join('') || '（空）';
+  };
+  return Object.entries(LEFT_OUT)
+    .map(([why, text]) => {
+      const paths = leftOut.filter((l) => l.why === why).map((l) => l.path);
+      if (!paths.length) return '';
+      if (!named) return `${paths.length} 个${text}`;
+      return `${paths.slice(0, 3).map(name).join('、')}${paths.length > 3 ? ` 等 ${paths.length} 个` : ''}（${text}）`;
+    })
+    .filter(Boolean)
+    .join('；');
+}
+
 /** What the owner is shown before anything runs. */
 export function planText(card, cfg, { canPushBranch = true } = {}) {
   return [
@@ -133,6 +152,7 @@ export function planText(card, cfg, { canPushBranch = true } = {}) {
     `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，${canPushBranch ? '只推这一个分支' : '改好的文件交回 Moyik，不在本机提交或推送'}）`,
     `本机 AI 能改的文件：${card.scope.map((p) => oneLine(p)).join('、')}`,
     card.context.length ? `本机 AI 能看的参考文件：${card.context.map((p) => oneLine(p)).join('、')}` : '',
+    card.leftOut?.length ? `卡片上另有 ${card.leftOut.length} 个路径没有带上：${leftOutText(card.leftOut)}` : '',
     `改完后运行的检查命令：${cfg.checkCommand || '（没有设置）'}`,
     // The card's own words, which the AI is told to follow. The bounds are wide, so normally all of them are here.
     `卡片写给本机 AI 的目标：${shown(card.goal, 5000) || '（没有写）'}`,
