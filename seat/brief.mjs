@@ -10,9 +10,10 @@ export const isSensitive = (path) => SENSITIVE.some((re) => re.test(String(path)
 
 /**
  * A card's paths end up in git patterns, in the AI program's permission rules and on its command
- * line. Only names made of letters, digits and . _ / @ + - ( ) $ are taken: no pattern, shell or quote
- * character, space or comma. Git patterns and Claude Code's path rules read ( ) $ as they are, as in
- * app/(tabs)/ or routes/$slug.tsx. No part may end in a dot: that covers `..`, and on Windows `name.` is `name`.
+ * line. Only names made of letters, digits and . _ / @ + - ( ) $ are taken: no wildcard, quote, space,
+ * comma or other shell character. Git patterns and Claude Code's path rules read ( ) $ as they are, as
+ * in app/(tabs)/ or routes/$slug.tsx. A shell would not: a card path must never reach one unquoted
+ * (start.mjs). No part may end in a dot: that covers `..`, and on Windows `name.` is `name`.
  */
 const LITERAL_PATH = /^[\p{L}\p{N}\p{M}._\/@+()$-]+$/u;
 const plainPath = (p) => LITERAL_PATH.test(p) && !p.startsWith('/') && !p.split('/').some((part) => part.endsWith('.'));
