@@ -13,6 +13,7 @@
 - The confirmation on your computer now shows the card's goal and every acceptance item: the words your AI is then told to follow. Each is on one line. Characters that do not show on screen are counted where they stand, a text too long to show says how much is left out, and a long title is no longer cut short without a word.
 - The helper's own git commands no longer run the repository's git hooks, wherever git would look for them.
 - The guide says plainly what the check command can reach: it runs the code the AI just changed with your own user rights, so your files and the network are within its reach. Only environment variables whose names look like secrets are kept from it.
+- Claude Code is started with your own settings only (`--setting-sources user`), never with the project or local settings of the folder it works in. A card's files can no longer include the AI tools' own settings (`.claude/`, `.codex/`, `.mcp.json`, in any folder), so they are not put in the work folder and never handed in.
 
 ## 0.3.3
 

@@ -1,10 +1,11 @@
 // Reading what moot_wait_for_turn returns, and turning the local AI's answer into moot_speak's arguments.
 
 /**
- * Paths that usually hold secrets, and the ones that decide what runs: git's own folder and the
- * repository's workflows. Never in a card's scope or context, never readable by the AI, never handed in.
+ * Paths that usually hold secrets, and the ones that decide what runs: git's own folder, the
+ * repository's workflows and the AI tools' own settings. Never in a card's scope or context, never
+ * readable by the AI, never handed in.
  */
-export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i];
+export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i, /(^|\/)\.(claude|codex)($|\/)/i, /(^|\/)\.mcp\.json($|\/)/i];
 export const isSensitive = (path) => SENSITIVE.some((re) => re.test(String(path)));
 
 /**

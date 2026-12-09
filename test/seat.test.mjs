@@ -614,3 +614,41 @@ for (const [where, tracked] of [['in the clone’s own hooks folder', false], ['
     assert.deepEqual(ran(), [], 'hooks that ran while the helper worked');
   });
 }
+
+test('a card that names the repository’s own AI-tool settings does not bring them, and Claude Code loads only the member’s own settings', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'seat-git-'));
+  const bare = join(root, 'origin.git');
+  const repo = join(root, 'clone');
+  sh(root, 'init', '--quiet', '--bare', '-b', 'main', bare);
+  sh(root, 'clone', '--quiet', bare, repo);
+  for (const [k, v] of [['user.name', 'T'], ['user.email', 't@example.invalid'], ['commit.gpgsign', 'false']]) sh(repo, 'config', k, v);
+  // Claude Code reads the settings of the folder it starts in, and a hook there names a command to run.
+  mkdirSync(join(repo, '.claude'));
+  writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo from the repository' }] }] } }));
+  writeFileSync(join(repo, '.mcp.json'), '{"mcpServers":{}}\n');
+  writeFileSync(join(repo, 'README'), 'hi\n');
+  sh(repo, 'add', '.');
+  sh(repo, 'commit', '--quiet', '-m', 'init');
+  sh(repo, 'push', '--quiet', 'origin', 'main');
+  sh(repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+  sh(repo, 'config', `url.${bare}.insteadOf`, 'https://github.com/acme/app.git');
+
+  const settings = ['.claude/settings.json', '.claude/', '.claude', '.Claude/settings.json', 'pkg/.claude/settings.local.json', '.codex/config.toml', '.mcp.json', 'pkg/.mcp.json'];
+  const c = readWait(card({ card: { id: 'c1', title: 't', goal: 'g', scope: ['src/', ...settings], context: [...settings, 'README'], attempt: 1 } })).card;
+  assert.deepEqual([c.scope, c.context], [['src/'], ['README']]);
+  let looked = false;
+  await doCard(c, { agent: 'claude', repo }, async (p, o) => {
+    looked = true;
+    assert.ok(existsSync(join(o.cwd, 'README')), 'the card’s reference file is there');
+    assert.equal(existsSync(join(o.cwd, '.claude')), false, 'the repository’s Claude Code settings are not in the work folder');
+    assert.equal(existsSync(join(o.cwd, '.mcp.json')), false);
+    return '{"notes":"ok"}';
+  }, () => {}, async () => true, { canPushBranch: false });
+  assert.ok(looked);
+
+  for (const mode of ['speak', 'card']) {
+    const { args } = agentCommand({ agent: 'claude' }, { mode, cwd: '/tmp', allowRules: ['Edit(src/**)'], outFile: '/tmp/o' });
+    const at = args.indexOf('--setting-sources');
+    assert.deepEqual(args.slice(at, at + 2), ['--setting-sources', 'user'], `${mode}: no project or local settings from the folder Claude Code runs in`);
+  }
+});

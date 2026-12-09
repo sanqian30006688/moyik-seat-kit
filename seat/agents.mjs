@@ -68,6 +68,8 @@ export function agentCommand(cfg, { mode, cwd, allowRules = [], outFile, onQuota
   if (cfg.agent === 'claude') {
     // stream-json: the answer comes last, and Claude Code also says how full the plan's windows are.
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'];
+    // Only the member's own settings: none from the folder it runs in, which a card fills from the repository.
+    args.push('--setting-sources', 'user');
     // Files that usually hold secrets stay unreadable, whatever the prompt says.
     args.push('--disallowedTools', ...DENY_READ);
     // Writing a speech needs no tools: nothing on this computer can end up in a speech.
