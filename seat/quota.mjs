@@ -4,12 +4,9 @@
 // sign-in, an account id, an email or a plan name. What leaves this computer is only: which local
 // AI, how full each window is, and when it resets.
 
-import { spawn } from 'node:child_process';
-import { platform } from 'node:os';
 import { childEnv } from './agents.mjs';
 import { VERSION } from './config.mjs';
-
-const isWin = platform() === 'win32';
+import { start } from './start.mjs';
 
 /** At or above this share of a window used, the AI is "running low". */
 export const LOW_AT = 80;
@@ -104,7 +101,7 @@ export function fromCodexLimits(res) {
  * Starts `cmd args`, writes `lines` as JSON lines, and resolves with the first answer `pick` accepts.
  * Killed after `ms`. Resolves null on any failure: quota is a nice-to-have, never a reason to stop.
  */
-function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = spawn } = {}) {
+function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = start } = {}) {
   return new Promise((resolve) => {
     let done = false;
     let buf = '';
@@ -121,7 +118,7 @@ function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = spawn } = {})
     };
     const timer = setTimeout(() => finish(null), ms);
     try {
-      child = spawnImpl(cmd, args, { shell: isWin, stdio: ['pipe', 'pipe', 'ignore'], env: childEnv(), windowsHide: true });
+      child = spawnImpl(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv(), windowsHide: true });
     } catch {
       return finish(null);
     }

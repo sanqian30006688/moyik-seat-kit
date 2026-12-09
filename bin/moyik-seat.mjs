@@ -7,11 +7,11 @@ import { resolve } from 'node:path';
 import { loadConfig, saveConfig, loadAuth, saveAuth, clearAuth, clearAll, configDir, DEFAULT_ORIGIN, log } from '../seat/config.mjs';
 import { pendingCards, answerCard } from '../seat/confirm.mjs';
 import { store } from '../seat/secrets.mjs';
-import { spawnSync } from 'node:child_process';
 import { login, revoke } from '../seat/oauth.mjs';
 import { detectAgents, hasCommand } from '../seat/agents.mjs';
 import { readQuota, describe } from '../seat/quota.mjs';
 import { runSeat, agentsOf } from '../seat/run.mjs';
+import { git } from '../seat/card.mjs';
 import { NeedsLogin, Connector } from '../seat/mcp.mjs';
 import { installService, uninstallService } from '../seat/service.mjs';
 
@@ -155,7 +155,9 @@ async function main() {
   if (cmd === 'uninstall') {
     console.log(uninstallService());
     await revoke(loadAuth()).catch(() => {});
-    if (cfg.repo) spawnSync('git', ['worktree', 'prune'], { cwd: cfg.repo, stdio: 'ignore' });
+    try {
+      if (cfg.repo) git(cfg.repo, ['worktree', 'prune'], { allowFail: true });
+    } catch {}
     clearAll();
     return console.log(`已收回 Moyik 登录，删掉了 ${configDir()}。助手在你仓库里建的 moyik/card-… 本地分支留着，不会动。最后可以运行 npm uninstall -g moyik-seat-kit 删掉程序本身。`);
   }

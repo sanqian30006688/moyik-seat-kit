@@ -6,6 +6,10 @@
 - The helper states one version wherever it names itself, the one in `package.json`.
 - Codex speeches: Codex is now started with the tool that runs commands turned off (`--disable shell_tool`), on top of read-only. This needs Codex 0.59 or newer; an older Codex is no longer used for speeches, and the helper asks you to update it. The guide now says plainly that only Claude Code writes a speech with no tools at all: Codex keeps its other tools, such as opening image files and whatever you connected to it yourself.
 - A speech hand-in carries only a speech's own fields. Anything else the AI writes into its answer, such as a branch hand-in, is left out.
+- Windows: the helper finds `claude`, `codex` and `git` on PATH itself and starts them directly, or through `cmd.exe` with every argument quoted when the program is a `.cmd` file, as npm installs it. Before, the arguments were joined unquoted, so an empty one was dropped (among them the one that gives Claude Code no tools for a speech) and characters that mean something to `cmd.exe` were not safe. A file in a card's work folder that is named like one of these programs is no longer picked up in its place.
+- A card's file paths are taken only when they are plain names made of letters, digits and `. _ / @ + -`. A path with spaces, wildcards, brackets, backslashes or other symbols, or with a part that ends in a dot, is left out; such a file can still be covered by naming the folder it is in.
+- The sign-in page opens with its whole address on Windows, where it used to be cut at the first `&`, and only web addresses are opened.
+- The tests now also run on Windows in CI.
 
 ## 0.3.3
 

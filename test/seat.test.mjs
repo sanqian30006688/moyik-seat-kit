@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -184,7 +184,7 @@ test('a task card: changes in scope are committed and pushed to the named branch
     assert.match(prompt, /只能改这些文件或目录：src\//);
     assert.equal(existsSync(join(opts.cwd, 'SECRET.md')), false, 'files outside the card are not on disk');
     writeFileSync(join(opts.cwd, 'README'), 'changed outside scope\n');
-    spawnSync('mkdir', ['-p', join(opts.cwd, 'src')]);
+    mkdirSync(join(opts.cwd, 'src'), { recursive: true });
     writeFileSync(join(opts.cwd, 'src', 'hi.js'), 'console.log("hi")\n');
     writeFileSync(join(opts.cwd, 'stray.txt'), 'x');
     return '{"notes":"加了 hi.js"}';
@@ -377,7 +377,7 @@ test('when Moyik takes changes as files, nothing is committed or pushed', async 
   const t = readWait(card());
   let shown = '';
   const args = await doCard(t.card, { agent: 'claude', repo }, async (p, o) => {
-    spawnSync('mkdir', ['-p', join(o.cwd, 'src')]);
+    mkdirSync(join(o.cwd, 'src'), { recursive: true });
     writeFileSync(join(o.cwd, 'src', 'a.js'), 'x\n');
     return '{"notes":"ok"}';
   }, () => {}, async (plan) => ((shown = plan), true), { canPushBranch: false });
@@ -505,6 +505,29 @@ test('a card never reaches into git’s own folder or the workflows, and its tit
   assert.deepEqual(c.scope, ['src/']);
   assert.deepEqual(c.context, ['README']);
   assert.equal(planText(c, { repo: '/r' }).split('\n')[0], '任务卡：ok 仓库：evil/repo（第 1 次）');
+});
+
+test('a card path is taken only as a plain name: no pattern, rule or shell characters', () => {
+  const paths = (list) => readCard(card({ card: { id: 'c', title: 't', scope: list, context: list } }), TICKET);
+  const plain = ['src/', 'docs/使用说明.md', 'packages/@acme/ui/index.ts', 'a-b_c+d.1/x', 'Makefile'];
+  assert.deepEqual([paths(plain).scope, paths(plain).context], [plain, plain]);
+  const odd = ['docs/a&echo x', 'src/[ab].js', 'src/*.js', 'src/**', 'src/?.js', '!src/keep', 'src\\win', 'a b/c', 'x)y', 'Edit(x', 'a,b', '~/notes', '$HOME/x', 'a%PATH%b', 'a^b', 'a|b', 'a;b', 'a<b', 'a>b', '`id`', 'a"b', "a'b", 'a\nb', 'a\u202eb', '#x', 'a=b', 'a:b', '{a,b}'];
+  // On Windows a name with a dot at its end is the same file as the name without it.
+  const alias = ['.git./config', '.github./workflows/ci.yml', 'src/a.', './src', 'src/../x'];
+  for (const p of [...odd, ...alias]) {
+    assert.deepEqual([paths([p, 'ok/']).scope, paths([p, 'ok/']).context], [['ok/'], ['ok/']], JSON.stringify(p));
+  }
+});
+
+test('the sign-in page is opened without a shell, with the whole address, and only a web address', async () => {
+  const { browserCommand } = await import('../seat/oauth.mjs');
+  const url = 'https://moyik.com/oauth/authorize?response_type=code&client_id=c&state=s';
+  assert.deepEqual(browserCommand(url, 'win32', { SystemRoot: 'C:\\Windows' }), ['C:\\Windows\\System32\\rundll32.exe', ['url.dll,FileProtocolHandler', url]]);
+  assert.deepEqual(browserCommand(url, 'darwin'), ['open', [url]]);
+  assert.deepEqual(browserCommand(url, 'linux'), ['xdg-open', [url]]);
+  for (const os of ['win32', 'darwin', 'linux']) {
+    for (const other of ['file:///C:/Windows/notepad.exe', 'notepad.exe', 'ms-settings:display', '-a Calculator', '']) assert.equal(browserCommand(other, os), null, `${os}: ${other}`);
+  }
 });
 
 test('the check command runs without any secret from the environment', async () => {

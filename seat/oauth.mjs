@@ -40,8 +40,17 @@ export async function metadata(origin) {
   return res.json();
 }
 
+/** The program that opens a web address in the owner's browser, started without a shell: on Windows `cmd /c start` cuts the address at its first &. */
+export function browserCommand(url, os = platform(), env = process.env) {
+  if (!/^https?:\/\//i.test(url)) return null;
+  if (os === 'darwin') return ['open', [url]];
+  if (os === 'win32') return [`${env.SystemRoot || 'C:\\Windows'}\\System32\\rundll32.exe`, ['url.dll,FileProtocolHandler', url]];
+  return ['xdg-open', [url]];
+}
+
 function openBrowser(url) {
-  const cmd = platform() === 'darwin' ? ['open', [url]] : platform() === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  const cmd = browserCommand(url);
+  if (!cmd) return;
   try {
     spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
   } catch {}

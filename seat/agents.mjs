@@ -3,11 +3,12 @@
 // The helper never reads, copies or passes on those credentials, and the AI never sees the
 // helper's Moyik sign-in.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
 import { fromClaudeEvent } from './quota.mjs';
+import { start, findOnPath } from './start.mjs';
 
 const isWin = platform() === 'win32';
 
@@ -39,7 +40,8 @@ export function checkEnv(env = process.env) {
 
 /** Is this CLI installed and on PATH? */
 export function hasCommand(cmd) {
-  const r = spawnSync(isWin ? 'where' : 'which', [cmd], { stdio: 'ignore' });
+  if (isWin) return findOnPath(cmd) !== null;
+  const r = spawnSync('which', [cmd], { stdio: 'ignore' });
   return r.status === 0;
 }
 
@@ -123,14 +125,20 @@ export function codexCanSpeak(versionText) {
  * Runs the owner's AI once with `prompt` on stdin and returns its final answer as text.
  * Killed after `minutes`. Output is kept in memory only.
  */
-export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = [], minutes = cfg.turnMinutes ?? 8, spawnImpl = spawn, onQuota } = {}) {
+export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = [], minutes = cfg.turnMinutes ?? 8, spawnImpl = start, onQuota } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), 'moyik-seat-'));
   const workdir = cwd ?? scratch;
   const outFile = join(scratch, 'answer.txt');
   const plan = agentCommand(cfg, { mode, cwd: workdir, allowRules, outFile, onQuota });
+  const notFound = (e) => (e.code === 'ENOENT' ? new Error(`找不到 ${plan.cmd}。请先装好并登录它，或用 moyik-seat setup 换一个`) : e);
   const run = (args, input, ms) =>
     new Promise((resolve, reject) => {
-      const child = spawnImpl(plan.cmd, args, { cwd: workdir, shell: plan.shell ?? isWin, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+      let child;
+      try {
+        child = spawnImpl(plan.cmd, args, { cwd: workdir, shell: plan.shell, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+      } catch (e) {
+        return reject(notFound(e));
+      }
       let out = '';
       let err = '';
       const cap = (s, chunk) => (s.length < 2_000_000 ? s + chunk : s);
@@ -139,7 +147,7 @@ export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = 
       const timer = setTimeout(() => child.kill('SIGTERM'), ms);
       child.on('error', (e) => {
         clearTimeout(timer);
-        reject(e.code === 'ENOENT' ? new Error(`找不到 ${plan.cmd}。请先装好并登录它，或用 moyik-seat setup 换一个`) : e);
+        reject(notFound(e));
       });
       child.on('close', (c, signal) => {
         clearTimeout(timer);

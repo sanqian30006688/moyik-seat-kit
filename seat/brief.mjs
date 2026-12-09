@@ -7,6 +7,14 @@
 export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i];
 export const isSensitive = (path) => SENSITIVE.some((re) => re.test(String(path)));
 
+/**
+ * A card's paths end up in git patterns, in the AI program's permission rules and on its command
+ * line. Only names made of letters, digits and . _ / @ + - are taken: no pattern, rule or shell character.
+ * No part may end in a dot either: that covers `..`, and on Windows `name.` is the same file as `name`.
+ */
+const LITERAL_PATH = /^[\p{L}\p{N}\p{M}._\/@+-]+$/u;
+const plainPath = (p) => LITERAL_PATH.test(p) && !p.startsWith('/') && !p.split('/').some((part) => part.endsWith('.'));
+
 // Turn ids may end in "-", where \b would cut the id short.
 const TICKET = /(?<![A-Za-z0-9_-])((?:t|test)_[A-Za-z0-9_-]{16,80})(?![A-Za-z0-9_-])/;
 
@@ -59,7 +67,7 @@ export function readCard(text, turnId) {
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(base) || base.includes('..') || base.startsWith('-')) return null;
   const sha = data.repo.base_sha ? String(data.repo.base_sha) : '';
   if (sha && !/^[0-9a-f]{7,40}$/.test(sha)) return null;
-  const safePath = (p) => p && !p.startsWith('/') && !p.split('/').includes('..') && !isSensitive(p);
+  const safePath = (p) => plainPath(p) && !isSensitive(p);
   const scope = Array.isArray(data.card.scope) ? data.card.scope.map(String).filter(safePath) : [];
   const context = Array.isArray(data.card.context) ? data.card.context.map(String).filter(safePath) : [];
   return {

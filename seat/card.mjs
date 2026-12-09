@@ -9,9 +9,11 @@ import { join, resolve } from 'node:path';
 import { configDir } from './config.mjs';
 import { fence, isSensitive } from './brief.mjs';
 import { checkEnv } from './agents.mjs';
+import { startOf } from './start.mjs';
 
-function git(cwd, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+export function git(cwd, args, { allowFail = false } = {}) {
+  const s = startOf('git', args);
+  const r = spawnSync(s.file, s.args, { cwd, encoding: 'utf8', windowsHide: true, ...s.options });
   if (r.status !== 0 && !allowFail) throw new Error(`git ${args[0]} 失败：${(r.stderr || r.stdout).trim().split('\n').slice(-1)[0] ?? ''}`);
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), raw: r.stdout ?? '' };
 }
