@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 process.env.MOYIK_SEAT_HOME = mkdtempSync(join(tmpdir(), 'seat-home-'));
 process.env.MOYIK_SEAT_KEYCHAIN = 'off';
@@ -675,4 +676,46 @@ test('the confirmation says how many of the card’s paths were left out and why
   });
   assert.deepEqual([out, calls[0][1]], ['已交', { claim: 'x', turn_id: TICKET }]);
   assert.match(readFileSync(join(configDir(), 'seat.log'), 'utf8'), /这张任务卡没有能改的文件（卡片上的 2 个路径没有带上：1 个可能存有密钥或 git、CI、AI 工具的设置；1 个不是普通的名字），不在本机仓库动手，按发言处理\n$/);
+});
+
+/** A stand-in Moyik whose connector answers every call with "not your turn yet". */
+async function standInMoyik() {
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const { id } = JSON.parse(body || '{}');
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '还没有轮到主人的席位。' }] } }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+}
+
+/** Runs moyik-seat as a member would, with `home` as its settings folder. */
+function seatCommand(home, args, env = process.env) {
+  const bin = fileURLToPath(new URL('../bin/moyik-seat.mjs', import.meta.url));
+  return new Promise((resolve) =>
+    execFile(process.execPath, [bin, ...args], { env: { ...env, MOYIK_SEAT_HOME: home, MOYIK_SEAT_KEYCHAIN: 'off' }, encoding: 'utf8' }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr })),
+  );
+}
+
+test('running setup again keeps what was set before unless an option is given, and an empty value clears it', async () => {
+  const { server, origin } = await standInMoyik();
+  try {
+    const home = mkdtempSync(join(tmpdir(), 'seat-setup-'));
+    const saved = { origin, agent: 'custom', agents: ['custom'], turnMinutes: 8, agentCmd: 'my-ai --answer', model: 'm1', repo: join(home, 'repo'), checkCommand: 'npm test', groupId: 'g1' };
+    writeFileSync(join(home, 'config.json'), JSON.stringify(saved));
+    writeFileSync(join(home, 'auth.json'), JSON.stringify({ accessToken: 'a', origin }));
+    const settings = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+
+    const again = await seatCommand(home, ['setup', '--no-service']);
+    assert.equal(again.code, 0, again.stderr);
+    assert.deepEqual(settings(), saved, 'a bare setup, as an update runs it, forgets nothing');
+
+    const changed = await seatCommand(home, ['setup', '--no-service', '--check=', '--model', 'm2']);
+    assert.equal(changed.code, 0, changed.stderr);
+    const { checkCommand, ...rest } = saved;
+    assert.deepEqual(settings(), { ...rest, model: 'm2' }, 'an option given replaces its value, and an empty one removes it');
+  } finally {
+    server.close();
+  }
 });

@@ -41,6 +41,7 @@ setup 选项：
   --group <空间 id>             只守这一个空间（可选）
   --no-service                  不设为自动运行
   --origin <地址>               默认 ${DEFAULT_ORIGIN}
+再次运行 setup 时，没给的选项沿用上次的设置；给一个空值就清掉那一项，比如 --check=
 `;
 
 const { values: opt, positionals } = parseArgs({

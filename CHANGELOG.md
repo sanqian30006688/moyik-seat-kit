@@ -15,6 +15,7 @@
 - The guide says plainly what the check command can reach: it runs the code the AI just changed with your own user rights, so your files and the network are within its reach. Only environment variables whose names look like secrets are kept from it.
 - Claude Code is started with your own settings only (`--setting-sources user`), never with the project or local settings of the folder it works in. A card's files can no longer include the AI tools' own settings (`.claude/`, `.codex/`, `.mcp.json`, in any folder), so they are not put in the work folder and never handed in.
 - The confirmation on your computer says how many of the card's paths were left out and why (they may hold keys or settings, or they are not plain names), naming up to three for each reason. A card left with no file it may change is still answered as a speech, and the log now says why.
+- Running `moyik-seat setup` again, as updating does, keeps what you set before (`--repo`, `--check`, `--model`, `--group`, `--agent-cmd`) unless you give it again; an empty value such as `--check=` clears it. Before, a bare `setup` forgot all of them.
 
 ## 0.3.3
 
