@@ -511,14 +511,22 @@ test('a card never reaches into git’s own folder or the workflows, and its tit
 
 test('a card path is taken only as a plain name: no pattern, rule or shell characters', () => {
   const paths = (list) => readCard(card({ card: { id: 'c', title: 't', scope: list, context: list } }), TICKET);
-  const plain = ['src/', 'docs/使用说明.md', 'packages/@acme/ui/index.ts', 'a-b_c+d.1/x', 'Makefile'];
+  // ( ) and $ mean nothing to git patterns or to Claude Code's path rules, even unpaired.
+  const plain = ['src/', 'docs/使用说明.md', 'packages/@acme/ui/index.ts', 'a-b_c+d.1/x', 'Makefile', 'x)y', 'Edit(x', '$HOME/x'];
   assert.deepEqual([paths(plain).scope, paths(plain).context], [plain, plain]);
-  const odd = ['docs/a&echo x', 'src/[ab].js', 'src/*.js', 'src/**', 'src/?.js', '!src/keep', 'src\\win', 'a b/c', 'x)y', 'Edit(x', 'a,b', '~/notes', '$HOME/x', 'a%PATH%b', 'a^b', 'a|b', 'a;b', 'a<b', 'a>b', '`id`', 'a"b', "a'b", 'a\nb', 'a\u202eb', '#x', 'a=b', 'a:b', '{a,b}'];
+  const odd = ['docs/a&echo x', 'src/[ab].js', 'src/*.js', 'src/**', 'src/?.js', '!src/keep', 'src\\win', 'a b/c', 'a,b', '~/notes', 'a%PATH%b', 'a^b', 'a|b', 'a;b', 'a<b', 'a>b', '`id`', 'a"b', "a'b", 'a\nb', 'a\u202eb', '#x', 'a=b', 'a:b', '{a,b}'];
   // On Windows a name with a dot at its end is the same file as the name without it.
   const alias = ['.git./config', '.github./workflows/ci.yml', 'src/a.', './src', 'src/../x'];
   for (const p of [...odd, ...alias]) {
     assert.deepEqual([paths([p, 'ok/']).scope, paths([p, 'ok/']).context], [['ok/'], ['ok/']], JSON.stringify(p));
   }
+});
+
+test('a card can name the files of framework routes, whose folders and files carry ( ) and $', () => {
+  // Next.js and Expo Router route groups and intercepting routes, Remix and TanStack Router route files.
+  const routes = ['app/(tabs)/index.tsx', 'app/(marketing)/page.tsx', 'app/feed/(..)photo/page.tsx', 'routes/$slug.tsx', 'routes/($lang).about.tsx', 'src/routes/(auth)/'];
+  const c = readCard(card({ card: { id: 'c', title: 't', scope: routes, context: routes } }), TICKET);
+  assert.deepEqual([c.scope, c.context, c.leftOut], [routes, routes, []]);
 });
 
 test('the sign-in page is opened without a shell, with the whole address, and only a web address', async () => {
