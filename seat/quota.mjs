@@ -153,7 +153,8 @@ function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = start } = {})
  * changes, this answers null and the helper falls back to what each run reports.
  */
 export async function readClaudeQuota(opts = {}) {
-  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--tools', ''];
+  // Only the member's own settings, as for every run: it starts in whatever folder the terminal is in.
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--setting-sources', 'user', '--tools', ''];
   return askCli(
     'claude',
     args,

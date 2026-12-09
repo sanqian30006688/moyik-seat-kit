@@ -848,3 +848,12 @@ test('with Claude Code set up too, a Codex too old for speeches is passed over; 
     server.close();
   }
 });
+
+test('reading the quota starts Claude Code with the member’s own settings only, as every other run does', async () => {
+  const { readClaudeQuota } = await import('../seat/quota.mjs');
+  let args = [];
+  // setup, quota and a foreground start read it in whatever folder the terminal is in.
+  assert.equal(await readClaudeQuota({ spawnImpl: (cmd, a) => ((args = a), assert.fail('only the command line is looked at')) }), null);
+  const at = args.indexOf('--setting-sources');
+  assert.deepEqual(args.slice(at, at + 2), ['--setting-sources', 'user']);
+});
