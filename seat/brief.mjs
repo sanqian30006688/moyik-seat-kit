@@ -163,13 +163,14 @@ const SPEECH_FIELDS = new Set(['kind', 'text', 'type', 'claim', 'body', 'stance'
 
 /**
  * moot_speak's arguments: only a speech's own fields, and of those only the ones the connector's
- * schema lists today, plus the turn_id the helper holds, never one the AI wrote.
+ * schema lists today, plus the turn_id the helper holds, never one the AI wrote. With `files: false`
+ * the speech carries no files either.
  */
-export function speakArgs(answer, turnId, schema) {
+export function speakArgs(answer, turnId, schema, { files = true } = {}) {
   const listed = new Set(Object.keys(schema?.properties ?? {}));
   const args = {};
   for (const [k, v] of Object.entries(answer ?? {})) {
-    if (SPEECH_FIELDS.has(k) && (listed.size === 0 || listed.has(k))) args[k] = v;
+    if (SPEECH_FIELDS.has(k) && (files || k !== 'files') && (listed.size === 0 || listed.has(k))) args[k] = v;
   }
   if (Object.keys(args).length === 0) return null;
   return { ...args, turn_id: turnId };

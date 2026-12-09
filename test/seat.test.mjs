@@ -678,6 +678,28 @@ test('the confirmation says how many of the card’s paths were left out and why
   assert.match(readFileSync(join(configDir(), 'seat.log'), 'utf8'), /这张任务卡没有能改的文件（卡片上的 2 个路径没有带上：1 个可能存有密钥或 git、CI、AI 工具的设置；1 个不是普通的名字），不在本机仓库动手，按发言处理\n$/);
 });
 
+test('a card answered like a speech hands in no files: a card’s change goes in only after the owner says yes on this computer', async () => {
+  const schema = { properties: Object.fromEntries(['turn_id', 'kind', 'claim', 'files', 'reviews'].map((k) => [k, {}])) };
+  const files = [{ name: '.github/workflows/ci.yml', content: 'written from the brief alone\n' }];
+  const speech = { kind: '提议', claim: '改好了', reviews: [{ about: 'A', verdict: '可以合' }] };
+  const answer = { ...speech, files };
+  // A card whose every path was left out, and a card's review step.
+  for (const t of [readWait(card({ card: { id: 'c', title: 't', goal: 'g', scope: ['.github/workflows/ci.yml', 'app/[id]/page.tsx'] } })), readWait(card({ step: 'review' }))]) {
+    const calls = [];
+    const out = await handleTurn({ call: async (n, a) => (calls.push([n, a]), '已收下') }, { agent: 'claude' }, t, {
+      ask: async (p, o) => (assert.equal(o.mode, 'speak'), JSON.stringify(answer)),
+      speakSchema: schema,
+      confirm: async () => assert.fail('a speech asks nothing on this computer'),
+    });
+    assert.equal(out, '已交');
+    assert.deepEqual(calls, [['moot_speak', { ...speech, turn_id: TICKET }]], t.card.step);
+  }
+  // A discussion turn in a code space still hands in the files of its change.
+  const calls = [];
+  await handleTurn({ call: async (n, a) => (calls.push([n, a]), '已收下') }, { agent: 'claude' }, readWait(`第 2 轮\n调用 moot_speak，带上 turn_id（${TICKET}）和：`), { ask: async () => JSON.stringify(answer), speakSchema: schema });
+  assert.deepEqual(calls[0][1].files, files);
+});
+
 /** A stand-in Moyik whose connector answers every call with "not your turn yet". */
 async function standInMoyik() {
   const server = createServer(async (req, res) => {

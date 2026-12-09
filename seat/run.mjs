@@ -35,7 +35,8 @@ export async function handleTurn(conn, cfg, turn, { ask = (p, o) => runAgent(cfg
   const prompt = speechPrompt(turn.brief);
   let answer = extractJson(await ask(prompt, { mode: 'speak' }));
   if (!answer) answer = extractJson(await ask(`${prompt}\n上一次没有输出合法的 JSON。这次只输出 JSON 对象本身。`, { mode: 'speak' }));
-  const args = answer && speakArgs(answer, turn.turnId, speakSchema);
+  // At a card's turn, files would be the card's change, which goes in only through doCard, after the owner's yes here.
+  const args = answer && speakArgs(answer, turn.turnId, speakSchema, { files: !turn.card });
   if (!args) throw new Error('本机 AI 没有给出能交的发言，这一轮没有交（Moyik 会按席位设置处理）');
   const reply = await conn.call('moot_speak', args);
   // moot_speak asks for a second hand-in when the round was never read; the helper always read it first.
