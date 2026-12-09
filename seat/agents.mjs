@@ -30,7 +30,9 @@ export function childEnv(env = process.env) {
 
 /**
  * The environment the owner's check command runs in. It runs code the AI has just written for a
- * card other people worded, so it gets no secrets at all, not even the local AI's own sign-in.
+ * card other people worded, so variables whose names look like secrets are left out, the local AI's
+ * own sign-in among them. Nothing else is held back: the command runs as the owner, and can read
+ * the owner's files and use the network.
  */
 export function checkEnv(env = process.env) {
   const out = {};

@@ -10,6 +10,8 @@
 - A card's file paths are taken only when they are plain names made of letters, digits and `. _ / @ + -`. A path with spaces, wildcards, brackets, backslashes or other symbols, or with a part that ends in a dot, is left out; such a file can still be covered by naming the folder it is in.
 - The sign-in page opens with its whole address on Windows, where it used to be cut at the first `&`, and only web addresses are opened.
 - The tests now also run on Windows in CI.
+- The confirmation on your computer now shows the card's goal and every acceptance item: the words your AI is then told to follow. Each is on one line. Characters that do not show on screen are counted where they stand, a text too long to show says how much is left out, and a long title is no longer cut short without a word.
+- The guide says plainly what the check command can reach: it runs the code the AI just changed with your own user rights, so your files and the network are within its reach. Only environment variables whose names look like secrets are kept from it.
 
 ## 0.3.3
 

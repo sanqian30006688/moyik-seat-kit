@@ -100,20 +100,38 @@ export function editRules(scope) {
   });
 }
 
-/** Text from the card on one line of the owner's screen: no line breaks or control characters that could dress it up as something else. */
+/**
+ * Text from the card on one line of the owner's screen: line breaks, control characters and runs of
+ * blanks become one space, so it cannot dress itself up as another line. Characters that do not show
+ * or that reorder what is displayed are counted in their place: the AI is given them all the same.
+ */
 export function oneLine(text, max = 200) {
-  return String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, max);
+  return String(text ?? '')
+    .replace(/[\p{Cf}\u{E0100}-\u{E01EF}]+/gu, (run) => `〔${[...run].length} 个看不见的字符〕`)
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/** Card text shown whole up to `max` characters; past that, the line says how much is left out. */
+function shown(text, max) {
+  const chars = [...oneLine(text, Infinity)];
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max).join('')}…（后面还有 ${chars.length - max} 个字没有显示，全文在 Moyik 的卡片上）`;
 }
 
 /** What the owner is shown before anything runs. */
 export function planText(card, cfg, { canPushBranch = true } = {}) {
   return [
-    `任务卡：${oneLine(card.title, 120)}（第 ${card.attempt} 次）`,
+    `任务卡：${shown(card.title, 300)}（第 ${card.attempt} 次）`,
     `仓库：${oneLine(card.repo.fullName)}，本机目录 ${cfg.repo}`,
     `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，${canPushBranch ? '只推这一个分支' : '改好的文件交回 Moyik，不在本机提交或推送'}）`,
     `本机 AI 能改的文件：${card.scope.map((p) => oneLine(p)).join('、')}`,
     card.context.length ? `本机 AI 能看的参考文件：${card.context.map((p) => oneLine(p)).join('、')}` : '',
     `改完后运行的检查命令：${cfg.checkCommand || '（没有设置）'}`,
+    // The card's own words, which the AI is told to follow. The bounds are wide, so normally all of them are here.
+    `卡片写给本机 AI 的目标：${shown(card.goal, 5000) || '（没有写）'}`,
+    ...card.acceptance.slice(0, 30).map((a, i) => `卡片的验收条件 ${i + 1}：${shown(a, 500)}`),
+    card.acceptance.length > 30 ? `另有 ${card.acceptance.length - 30} 条验收条件没有显示，全文在 Moyik 的卡片上` : '',
   ]
     .filter(Boolean)
     .join('\n');
