@@ -3,7 +3,7 @@
 
 import { Connector, NeedsLogin } from './mcp.mjs';
 import { readWait, speechPrompt, extractJson, speakArgs } from './brief.mjs';
-import { runAgent } from './agents.mjs';
+import { runAgent, checkCodex } from './agents.mjs';
 import { doCard, leftOutText } from './card.mjs';
 import { askOwner } from './confirm.mjs';
 import { loadAuth, saveAuth, loadSeen, saveSeen, log, shortId } from './config.mjs';
@@ -118,7 +118,12 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
   if (!tools.some((t) => t.name === 'moot_wait_for_turn')) throw new Error('Moyik 连接器没有 moot_wait_for_turn，可能这次登录没有给读取权限');
   const keeper = new QuotaKeeper(cfg, conn, { canReport: tools.some((t) => t.name === 'moot_report_quota') });
   await keeper.refresh(true);
+  // A Codex too old to write speeches is passed over when another AI here can write them. Alone it
+  // is still picked, so each turn's log says why nothing was handed in.
+  const oldCodex = keeper.agents.length > 1 && keeper.agents.includes('codex') ? checkCodex() : '';
+  const usable = (a) => !(oldCodex && a === 'codex');
   log(`座位助手已开始守候（本机 AI：${keeper.agents.join('、')}${cfg.groupId ? '，只守一个空间' : ''}）`);
+  if (oldCodex) log(oldCodex);
   if (Object.keys(keeper.quotas).length) log(`额度：${keeper.line()}`);
   let spentLogged = false;
 
@@ -129,7 +134,7 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
     await keeper.refresh();
     // Every local AI is spent: do not take turns nobody here can write. Moyik already knows and
     // asks the member's other AI, or the stand-in, instead. Look again when a window resets.
-    if (!keeper.pick()) {
+    if (!keeper.pick(usable)) {
       const reset = nextReset(keeper.quotas);
       if (!spentLogged) log(`本机 AI 额度都用完了，先不接轮次${reset ? `，${new Date(reset).toLocaleString()} 后再看` : ''}`);
       spentLogged = true;
@@ -165,7 +170,7 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
       try {
         // Task cards need Claude Code; a speech can be written by whichever local AI has room.
         const works = wait.card && wait.card.step === 'write' && wait.card.scope.length > 0;
-        const agent = keeper.pick((a) => !works || a === 'claude') ?? (works ? 'claude' : keeper.agents[0]);
+        const agent = keeper.pick((a) => usable(a) && (!works || a === 'claude')) ?? (works ? 'claude' : keeper.agents[0]);
         const turnCfg = { ...cfg, agent };
         if (keeper.agents.length > 1) log(`这一轮由 ${agent} 来写`);
         const ask = (p, o) => runAgent(turnCfg, p, { ...o, onQuota: (q) => keeper.seen(q).catch(() => {}) });

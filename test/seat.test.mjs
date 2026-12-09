@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, delimiter } from 'node:path';
+import { join, delimiter, dirname } from 'node:path';
 import { spawnSync, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -780,6 +780,52 @@ test('setup and status say so when Codex writes speeches here and is too old to 
       assert.deepEqual([said(status.stderr), said(setup.stdout)], refused ? [[refused], [refused]] : [[], []], `${version}: the same words as the turn, before a turn comes`);
     }
   } finally {
+    server.close();
+  }
+});
+
+test('with Claude Code set up too, a Codex too old for speeches is passed over; alone it still says why', async () => {
+  const { runSeat } = await import('../seat/run.mjs');
+  const spoken = [];
+  let turn = '';
+  // A stand-in Moyik where it is the member's turn, and which keeps what is handed in.
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const { id, method, params } = JSON.parse(body);
+    const text = (t) => ({ content: [{ type: 'text', text: t }] });
+    const result =
+      method === 'tools/list'
+        ? { tools: [{ name: 'moot_wait_for_turn', inputSchema: {} }, { name: 'moot_speak', inputSchema: { properties: { turn_id: {}, claim: {} } } }] }
+        : params.name === 'moot_speak'
+          ? (spoken.push(params.arguments), text('已收下'))
+          : text(`第 1 轮\n调用 moot_speak，带上 turn_id（${turn}）和：`);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  saveAuth({ accessToken: 'a', origin, expiresAt: Date.now() + 3600_000 });
+
+  // Codex 0.58 only says its version. Claude Code writes a speech, and gives no quota when asked for one.
+  const { env, script } = standInCodex('codex-cli 0.58.0');
+  const claude = join(dirname(script), 'claude');
+  writeFileSync(claude, `#!/usr/bin/env node\nif (!process.argv.includes('--input-format')) process.stdin.resume().on('end', () => console.log(JSON.stringify({ type: 'result', result: '{"claim":"Claude Code 写的"}', is_error: false })));\n`, { mode: 0o755 });
+  if (process.platform === 'win32') writeFileSync(`${claude}.cmd`, `@"${process.execPath}" "${claude}" %*\r\n`);
+  const pathName = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const before = process.env[pathName];
+  process.env[pathName] = env[pathName];
+  try {
+    // Codex comes first in the member's order, and neither AI says how much room it has.
+    turn = 't_OLDCODEXoldcodexOLDCODEX1';
+    await runSeat({ agent: 'codex', agents: ['codex', 'claude'] }, { once: true });
+    assert.deepEqual(spoken, [{ claim: 'Claude Code 写的', turn_id: turn }], 'Claude Code writes the speech');
+
+    turn = 't_OLDCODEXoldcodexOLDCODEX2';
+    await runSeat({ agent: 'codex', agents: ['codex'] }, { once: true });
+    assert.equal(spoken.length, 1, 'Codex alone: nothing is handed in');
+    assert.match(readFileSync(join(configDir(), 'seat.log'), 'utf8'), /t_OLDC… 没交上：这台电脑上的 Codex 太旧（codex-cli 0\.58\.0）.*0\.59.*\n$/);
+  } finally {
+    process.env[pathName] = before;
     server.close();
   }
 });
