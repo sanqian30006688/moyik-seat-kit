@@ -624,6 +624,17 @@ for (const [where, tracked] of [['in the clone’s own hooks folder', false], ['
   });
 }
 
+test('the helper’s git commands also switch off hooks named in git’s settings, for every event they can fire', async () => {
+  const { git } = await import('../seat/card.mjs');
+  const repo = mkdtempSync(join(tmpdir(), 'seat-git-'));
+  sh(repo, 'init', '--quiet');
+  // Since Git 2.54 a hook can be a command named in git's settings, out of core.hooksPath's reach. From Git 2.55,
+  // hook.<event>.enabled=false runs no hook for that event; older versions ignore the setting.
+  const events = ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push', 'pre-auto-gc'];
+  const seen = git(repo, ['config', '--get-regexp', String.raw`^hook\.`], { allowFail: true }).out;
+  assert.deepEqual(seen.split('\n').filter(Boolean).sort(), events.map((e) => `hook.${e}.enabled false`).sort());
+});
+
 test('a card that names the repository’s own AI-tool settings does not bring them, and Claude Code loads only the member’s own settings', async () => {
   const root = mkdtempSync(join(tmpdir(), 'seat-git-'));
   const bare = join(root, 'origin.git');

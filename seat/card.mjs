@@ -14,8 +14,10 @@ import { startOf } from './start.mjs';
 
 // Git looks for hooks inside core.hooksPath. This file is not a folder, so nothing can be inside it:
 // no hook of the repository runs as a side effect of the helper's own git commands. The hook that
-// watches files is named by a setting of its own, which is emptied.
-const NO_HOOKS = ['-c', `core.hooksPath=${fileURLToPath(import.meta.url)}`, '-c', 'core.fsmonitor='];
+// watches files is named by a setting of its own, which is emptied. Hooks named in git's settings
+// (Git 2.54 on) are out of core.hooksPath's reach; from Git 2.55 these switches turn them off.
+const HOOK_EVENTS = ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push', 'pre-auto-gc'];
+const NO_HOOKS = ['-c', `core.hooksPath=${fileURLToPath(import.meta.url)}`, '-c', 'core.fsmonitor=', ...HOOK_EVENTS.flatMap((e) => ['-c', `hook.${e}.enabled=false`])];
 
 export function git(cwd, args, { allowFail = false } = {}) {
   const s = startOf('git', [...NO_HOOKS, ...args]);
