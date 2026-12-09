@@ -6,13 +6,19 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configDir } from './config.mjs';
 import { fence, isSensitive } from './brief.mjs';
 import { checkEnv } from './agents.mjs';
 import { startOf } from './start.mjs';
 
+// Git looks for hooks inside core.hooksPath. This file is not a folder, so nothing can be inside it:
+// no hook of the repository runs as a side effect of the helper's own git commands. The hook that
+// watches files is named by a setting of its own, which is emptied.
+const NO_HOOKS = ['-c', `core.hooksPath=${fileURLToPath(import.meta.url)}`, '-c', 'core.fsmonitor='];
+
 export function git(cwd, args, { allowFail = false } = {}) {
-  const s = startOf('git', args);
+  const s = startOf('git', [...NO_HOOKS, ...args]);
   const r = spawnSync(s.file, s.args, { cwd, encoding: 'utf8', windowsHide: true, ...s.options });
   if (r.status !== 0 && !allowFail) throw new Error(`git ${args[0]} 失败：${(r.stderr || r.stdout).trim().split('\n').slice(-1)[0] ?? ''}`);
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), raw: r.stdout ?? '' };
@@ -207,14 +213,14 @@ export async function doCard(card, cfg, ask, say = () => {}, confirm = async () 
 
     git(dir, ['add', '-A', '--', ...kept.map((f) => f.path)]);
     const title = card.title.replace(/[\r\n]+/g, ' ').slice(0, 72);
-    git(dir, ['commit', '--quiet', '-m', `${title}\n\nMoyik card ${card.id}, attempt ${card.attempt}`]);
+    git(dir, ['commit', '--quiet', '--no-verify', '-m', `${title}\n\nMoyik card ${card.id}, attempt ${card.attempt}`]);
     const head = git(dir, ['rev-parse', 'HEAD']).out;
 
     // Checked again right before pushing: the branch Moyik named, with its prefix, and the one checked out here.
     if (!/^moyik\/card-[A-Za-z0-9_-]{1,64}$/.test(card.repo.branch) || git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).out !== card.repo.branch) {
       throw new Error('分支名对不上，没有推送');
     }
-    const pushed = git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${card.repo.branch}`], { allowFail: true });
+    const pushed = git(dir, ['push', '--quiet', '--no-verify', 'origin', `HEAD:refs/heads/${card.repo.branch}`], { allowFail: true });
     if (pushed.ok) {
       return { branch: { name: card.repo.branch, head_sha: head, ...(tests ? { tests } : {}), notes: notes.slice(0, 2000) } };
     }

@@ -11,6 +11,7 @@
 - The sign-in page opens with its whole address on Windows, where it used to be cut at the first `&`, and only web addresses are opened.
 - The tests now also run on Windows in CI.
 - The confirmation on your computer now shows the card's goal and every acceptance item: the words your AI is then told to follow. Each is on one line. Characters that do not show on screen are counted where they stand, a text too long to show says how much is left out, and a long title is no longer cut short without a word.
+- The helper's own git commands no longer run the repository's git hooks, wherever git would look for them.
 - The guide says plainly what the check command can reach: it runs the code the AI just changed with your own user rights, so your files and the network are within its reach. Only environment variables whose names look like secrets are kept from it.
 
 ## 0.3.3

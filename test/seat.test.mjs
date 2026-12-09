@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -563,3 +563,54 @@ test('the confirmation shows the goal and every acceptance item the AI is given,
   assert.equal(plan({ title: 'T'.repeat(301) })[0], `任务卡：${'T'.repeat(300)}…（后面还有 1 个字没有显示，全文在 Moyik 的卡片上）（第 1 次）`);
   assert.deepEqual(plan({ acceptance: Array.from({ length: 32 }, (_, i) => `item ${i + 1}`) }).slice(-2), ['卡片的验收条件 30：item 30', '另有 2 条验收条件没有显示，全文在 Moyik 的卡片上']);
 });
+
+const HOOKS = ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push', 'fsmonitor-watchman'];
+/** Hooks that each leave their name in `log` when git runs them. */
+function plantHooks(folder, log) {
+  mkdirSync(folder, { recursive: true });
+  for (const name of HOOKS) writeFileSync(join(folder, name), `#!/bin/sh\necho ${name} >> '${log.replaceAll('\\', '/')}'\n`, { mode: 0o755 });
+}
+
+for (const [where, tracked] of [['in the clone’s own hooks folder', false], ['in a folder of the repository that git is set to use', true]]) {
+  test(`a git hook ${where} does not run when the helper uses git for a card`, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'seat-git-'));
+    const bare = join(root, 'origin.git');
+    const repo = join(root, 'clone');
+    const log = join(root, 'hooks-ran.txt');
+    const ran = () => (existsSync(log) ? [...new Set(readFileSync(log, 'utf8').trim().split('\n'))].sort() : []);
+    sh(root, 'init', '--quiet', '--bare', '-b', 'main', bare);
+    sh(root, 'clone', '--quiet', bare, repo);
+    for (const [k, v] of [['user.name', 'T'], ['user.email', 't@example.invalid'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) sh(repo, 'config', k, v);
+    writeFileSync(join(repo, 'README'), 'hi\n');
+    if (tracked) plantHooks(join(repo, '.githooks'), log);
+    sh(repo, 'add', '.');
+    if (tracked) sh(repo, 'update-index', '--chmod=+x', ...HOOKS.map((h) => `.githooks/${h}`));
+    sh(repo, 'commit', '--quiet', '-m', 'init');
+    sh(repo, 'push', '--quiet', 'origin', 'main');
+    sh(repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    sh(repo, 'config', `url.${bare}.insteadOf`, 'https://github.com/acme/app.git');
+    if (tracked) sh(repo, 'config', 'core.hooksPath', '.githooks');
+    else plantHooks(join(repo, '.git', 'hooks'), log);
+    // The hook that watches files is not looked up in the hooks folder: git is given its path.
+    sh(repo, 'config', 'core.fsmonitor', tracked ? '.githooks/fsmonitor-watchman' : join(repo, '.git', 'hooks', 'fsmonitor-watchman').replaceAll('\\', '/'));
+
+    // The planted hooks do run when git is used the ordinary way, so their silence below means something.
+    sh(repo, 'commit', '--quiet', '--allow-empty', '-m', 'by hand');
+    assert.deepEqual(ran().filter((h) => h.includes('commit')), ['commit-msg', 'post-commit', 'pre-commit', 'prepare-commit-msg'], 'the planted hooks run for an ordinary commit');
+    if (process.platform !== 'win32') assert.ok(ran().includes('fsmonitor-watchman'), 'and so does the one that watches files');
+    rmSync(log);
+
+    let n = 0;
+    const work = (opts) =>
+      doCard(readWait(card({ card: { id: 'h1', title: 't', goal: 'g', scope: ['src/', '.githooks/'], attempt: 1 }, repo: { full_name: 'acme/app', base_branch: 'main', branch: 'moyik/card-h1' } })).card, { agent: 'claude', repo }, async (p, o) => {
+        mkdirSync(join(o.cwd, 'src'), { recursive: true });
+        writeFileSync(join(o.cwd, 'src', 'a.js'), `${++n}\n`);
+        writeFileSync(join(o.cwd, 'README'), 'outside the card\n');
+        writeFileSync(join(o.cwd, 'stray.txt'), 'x');
+        return '{"notes":"ok"}';
+      }, () => {}, async () => true, opts);
+    assert.ok((await work()).branch, 'committed and pushed from here');
+    assert.ok((await work({ canPushBranch: false })).files, 'handed in as files, starting from the branch that is on origin by now');
+    assert.deepEqual(ran(), [], 'hooks that ran while the helper worked');
+  });
+}
