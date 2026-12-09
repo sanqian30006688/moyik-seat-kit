@@ -63,12 +63,12 @@ export function loadConfig() {
   return { origin: DEFAULT_ORIGIN, agent: 'claude', turnMinutes: 8, ...(readJson('config.json') ?? {}) };
 }
 
-/** @param {Partial<SeatConfig>} patch  A key left undefined keeps what is saved; an empty string removes it. */
+/** @param {Partial<SeatConfig>} patch  A key left undefined keeps what is saved; an empty string removes it, and its default applies again. */
 export function saveConfig(patch) {
   const next = { ...loadConfig(), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
   for (const [k, v] of Object.entries(next)) if (v === undefined || v === '') delete next[k];
   writeJson('config.json', next);
-  return next;
+  return loadConfig();
 }
 
 /** The Moyik sign-in: from the keychain, or from auth.json (mode 600) where there is no keychain. */

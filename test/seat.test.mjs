@@ -857,3 +857,10 @@ test('reading the quota starts Claude Code with the member’s own settings only
   const at = args.indexOf('--setting-sources');
   assert.deepEqual(args.slice(at, at + 2), ['--setting-sources', 'user']);
 });
+
+test('an option set back to empty goes back to its default, so setup --origin= signs in to Moyik itself', async () => {
+  const { saveConfig, DEFAULT_ORIGIN } = await import('../seat/config.mjs');
+  saveConfig({ origin: 'http://127.0.0.1:9', turnMinutes: 3 });
+  const cfg = saveConfig({ origin: '', turnMinutes: '' });
+  assert.deepEqual([cfg.origin, cfg.turnMinutes], [DEFAULT_ORIGIN, 8]);
+});
