@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Handles one turn. Returns a word for the log. Exported for tests. */
 export async function handleTurn(conn, cfg, turn, { ask = (p, o) => runAgent(cfg, p, o), speakSchema, confirm = (plan) => askOwner(turn.card, plan, { log }) } = {}) {
-  // A card's review step, or a card that names no files, is answered like a speech: from the brief, with no tools.
+  // A card's review step, or a card that names no files, is answered like a speech: from the brief alone.
   const works = turn.card && turn.card.step === 'write' && turn.card.scope.length > 0;
   if (turn.card && !works) log(turn.card.step === 'review' ? '任务卡的审阅轮，按发言处理' : '这张任务卡没写能改哪些文件，不在本机仓库动手，按发言处理');
   if (works) {

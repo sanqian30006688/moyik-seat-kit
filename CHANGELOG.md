@@ -4,6 +4,8 @@
 
 - The guide, the card confirmation and the uninstall message describe what the helper does today: a card's change goes back to Moyik as files, within the limits the card states, and nothing is committed or pushed on your computer. The guide also says that the Windows login task may need an administrator terminal to set up.
 - The helper states one version wherever it names itself, the one in `package.json`.
+- Codex speeches: Codex is now started with the tool that runs commands turned off (`--disable shell_tool`), on top of read-only. This needs Codex 0.59 or newer; an older Codex is no longer used for speeches, and the helper asks you to update it. The guide now says plainly that only Claude Code writes a speech with no tools at all: Codex keeps its other tools, such as opening image files and whatever you connected to it yourself.
+- A speech hand-in carries only a speech's own fields. Anything else the AI writes into its answer, such as a branch hand-in, is left out.
 
 ## 0.3.3
 

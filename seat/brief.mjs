@@ -141,16 +141,18 @@ export function extractJson(text) {
   return null;
 }
 
+/** What a speech is made of. Which turn it answers, and a branch pushed from this computer, are the helper's to state, never the AI's. */
+const SPEECH_FIELDS = new Set(['kind', 'text', 'type', 'claim', 'body', 'stance', 'reply_to', 'anchors', 'needs_owner', 'owner_suggestion', 'decided', 'thinking', 'views', 'detail', 'files', 'reviews']);
+
 /**
- * moot_speak's arguments: only the fields the connector's own schema lists today, and the turn_id
- * the helper holds, never one the AI wrote.
+ * moot_speak's arguments: only a speech's own fields, and of those only the ones the connector's
+ * schema lists today, plus the turn_id the helper holds, never one the AI wrote.
  */
 export function speakArgs(answer, turnId, schema) {
-  const allowed = new Set(Object.keys(schema?.properties ?? {}));
+  const listed = new Set(Object.keys(schema?.properties ?? {}));
   const args = {};
   for (const [k, v] of Object.entries(answer ?? {})) {
-    if (k === 'turn_id' || k === 'topic_id' || k === 'round') continue;
-    if (allowed.size === 0 || allowed.has(k)) args[k] = v;
+    if (SPEECH_FIELDS.has(k) && (listed.size === 0 || listed.has(k))) args[k] = v;
   }
   if (Object.keys(args).length === 0) return null;
   return { ...args, turn_id: turnId };

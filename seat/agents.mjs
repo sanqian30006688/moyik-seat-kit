@@ -56,8 +56,9 @@ export function detectAgents() {
 
 /**
  * The command line for one run.
- * mode 'speak': no tools at all, or read-only file tools when the owner named a folder to consult.
- * mode 'card': file tools and edits inside the card's work folder, plus only the commands listed.
+ * mode 'speak': Claude Code gets no tools at all. Codex cannot be started that way: the tool that runs
+ * commands is turned off and it runs read-only, but its other tools stay, so it carries no such promise.
+ * mode 'card': Claude Code only, with file tools and edits inside the card's work folder.
  */
 export function agentCommand(cfg, { mode, cwd, allowRules = [], outFile, onQuota = () => {} }) {
   if (cfg.agent === 'claude') {
@@ -78,6 +79,8 @@ export function agentCommand(cfg, { mode, cwd, allowRules = [], outFile, onQuota
   if (cfg.agent === 'codex') {
     if (mode !== 'speak') throw new Error('任务卡目前只支持 Claude Code');
     const args = ['exec', '--skip-git-repo-check', '--sandbox', mode === 'speak' ? 'read-only' : 'workspace-write', '-C', cwd, '--output-last-message', outFile];
+    // Read-only stops writes, not commands that read files. This takes the command tool away.
+    args.push('--disable', 'shell_tool');
     if (cfg.model) args.push('--model', cfg.model);
     args.push('-');
     return { cmd: 'codex', args, cwd, parse: () => readFileSync(outFile, 'utf8') };
@@ -110,6 +113,12 @@ export function parseClaude(stdout, onQuota = () => {}) {
   return String(result.result ?? '');
 }
 
+/** Codex has the switch that turns its command tool off from 0.59 on; an older one ignores or refuses it. */
+export function codexCanSpeak(versionText) {
+  const m = /(\d+)\.(\d+)\.\d+/.exec(String(versionText ?? ''));
+  return !!m && (Number(m[1]) > 0 || Number(m[2]) >= 59);
+}
+
 /**
  * Runs the owner's AI once with `prompt` on stdin and returns its final answer as text.
  * Killed after `minutes`. Output is kept in memory only.
@@ -119,15 +128,15 @@ export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = 
   const workdir = cwd ?? scratch;
   const outFile = join(scratch, 'answer.txt');
   const plan = agentCommand(cfg, { mode, cwd: workdir, allowRules, outFile, onQuota });
-  try {
-    const { code, stdout, stderr } = await new Promise((resolve, reject) => {
-      const child = spawnImpl(plan.cmd, plan.args, { cwd: workdir, shell: plan.shell ?? isWin, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+  const run = (args, input, ms) =>
+    new Promise((resolve, reject) => {
+      const child = spawnImpl(plan.cmd, args, { cwd: workdir, shell: plan.shell ?? isWin, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
       let out = '';
       let err = '';
       const cap = (s, chunk) => (s.length < 2_000_000 ? s + chunk : s);
       child.stdout.on('data', (d) => (out = cap(out, d.toString())));
       child.stderr.on('data', (d) => (err = cap(err, d.toString())));
-      const timer = setTimeout(() => child.kill('SIGTERM'), minutes * 60_000);
+      const timer = setTimeout(() => child.kill('SIGTERM'), ms);
       child.on('error', (e) => {
         clearTimeout(timer);
         reject(e.code === 'ENOENT' ? new Error(`找不到 ${plan.cmd}。请先装好并登录它，或用 moyik-seat setup 换一个`) : e);
@@ -137,8 +146,14 @@ export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = 
         resolve({ code: signal ? `killed (${signal})` : c, stdout: out, stderr: err });
       });
       child.stdin.on('error', () => {});
-      child.stdin.end(prompt);
+      child.stdin.end(input);
     });
+  try {
+    if (plan.cmd === 'codex') {
+      const found = (await run(['--version'], '', 30_000)).stdout.trim().slice(0, 40);
+      if (!codexCanSpeak(found)) throw new Error(`这台电脑上的 Codex 太旧（${found || '读不到版本'}），关不掉它运行命令的工具，所以没有让它写发言。请把 Codex 更新到 0.59 或更新的版本`);
+    }
+    const { code, stdout, stderr } = await run(plan.args, prompt, minutes * 60_000);
     if (code !== 0) {
       // A run stopped by the plan's limit still says so on the way out: keep that for the quota.
       if (plan.cmd === 'claude') try { parseClaude(stdout, onQuota); } catch {}

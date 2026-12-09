@@ -83,6 +83,42 @@ test('local AI commands give no tools for speaking and only listed commands for 
   assert.deepEqual(codex.args.slice(0, 5), ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C']);
 });
 
+test('a speech hand-in carries only what a speech is made of', () => {
+  const listed = ['turn_id', 'text', 'kind', 'topic_id', 'round', 'type', 'claim', 'body', 'stance', 'reply_to', 'anchors', 'needs_owner', 'owner_suggestion', 'decided', 'thinking', 'views', 'detail', 'files', 'branch', 'reviews'];
+  const schema = { properties: Object.fromEntries(listed.map((k) => [k, {}])) };
+  const sent = speakArgs(Object.fromEntries(listed.map((k) => [k, `the AI's ${k}`])), TICKET, schema);
+  assert.deepEqual(Object.keys(sent).sort(), listed.filter((k) => !['topic_id', 'round', 'branch'].includes(k)).sort(), 'every field a speech uses still goes through');
+  assert.equal(sent.turn_id, TICKET);
+  assert.equal(speakArgs({ branch: { name: 'moyik/card-c1', head_sha: 'f'.repeat(40) } }, TICKET, schema), null, 'only the helper can say a branch was pushed');
+  assert.deepEqual(speakArgs({ claim: 'x', branch: {}, anything: 1 }, TICKET), { claim: 'x', turn_id: TICKET }, 'the same holds when the connector lists no schema');
+  assert.deepEqual(speakArgs({ claim: 'x', detail: 'long' }, TICKET, { properties: { claim: {} } }), { claim: 'x', turn_id: TICKET }, 'a field the connector does not list is left out');
+});
+
+test('a Codex speech runs with its command tool off, and a Codex too old for that is not used', async () => {
+  const { runAgent, codexCanSpeak } = await import('../seat/agents.mjs');
+  const { spawn } = await import('node:child_process');
+  const fake = join(mkdtempSync(join(tmpdir(), 'fake-codex-')), 'codex.mjs');
+  writeFileSync(
+    fake,
+    `import { writeFileSync } from 'node:fs';
+const [version, ...args] = process.argv.slice(2);
+if (args[0] === '--version') console.log(version);
+else writeFileSync(args[args.indexOf('--output-last-message') + 1], '{"claim":"ok"}');`,
+  );
+  const runs = [];
+  const codex = (version) => (cmd, args, o) => (assert.equal(cmd, 'codex'), runs.push(args), spawn(process.execPath, [fake, version, ...args], { ...o, shell: false }));
+  assert.equal(await runAgent({ agent: 'codex' }, 'brief', { spawnImpl: codex('codex-cli 0.59.0') }), '{"claim":"ok"}');
+  assert.deepEqual(runs[0], ['--version']);
+  assert.deepEqual(runs[1].slice(runs[1].indexOf('--disable'), runs[1].indexOf('--disable') + 2), ['--disable', 'shell_tool']);
+  assert.deepEqual(runs[1].slice(0, 4), ['exec', '--skip-git-repo-check', '--sandbox', 'read-only']);
+  for (const old of ['codex-cli 0.58.0', 'codex-cli 0.47.2', 'no version here']) {
+    runs.length = 0;
+    await assert.rejects(runAgent({ agent: 'codex' }, 'brief', { spawnImpl: codex(old) }), /Codex 太旧.*0\.59/);
+    assert.deepEqual(runs, [['--version']], `${old}: the speech itself is never started`);
+  }
+  assert.deepEqual(['codex-cli 0.175.0', 'codex-cli 1.0.0', 'codex-cli 0.9.0', ''].map(codexCanSpeak), [true, true, false, false]);
+});
+
 test('scope, remote and test summaries', () => {
   assert.ok(remoteMatches('git@github.com:Acme/App.git', 'acme/app'));
   assert.ok(remoteMatches('https://github.com/acme/app', 'acme/app'));
