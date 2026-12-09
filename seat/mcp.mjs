@@ -2,6 +2,7 @@
 // per request). Only what the helper needs: list tools, call a tool, refresh the sign-in.
 
 import { refresh } from './oauth.mjs';
+import { USER_AGENT } from './config.mjs';
 
 export class NeedsLogin extends Error {}
 
@@ -41,7 +42,7 @@ export class Connector {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
         'mcp-protocol-version': '2025-06-18',
-        'user-agent': 'moyik-seat/0.3',
+        'user-agent': USER_AGENT,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: this.nextId++, method, params }),
       signal: AbortSignal.timeout(timeoutMs),

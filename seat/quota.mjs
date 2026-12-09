@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { platform } from 'node:os';
 import { childEnv } from './agents.mjs';
+import { VERSION } from './config.mjs';
 
 const isWin = platform() === 'win32';
 
@@ -177,7 +178,7 @@ export async function readCodexQuota(opts = {}) {
     'codex',
     ['app-server'],
     [
-      { id: 1, method: 'initialize', params: { clientInfo: { name: 'moyik-seat', version: '0.3.3' } } },
+      { id: 1, method: 'initialize', params: { clientInfo: { name: 'moyik-seat', version: VERSION } } },
       { method: 'initialized' },
       { id: 2, method: 'account/rateLimits/read' },
     ],

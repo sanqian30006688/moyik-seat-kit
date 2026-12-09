@@ -157,7 +157,7 @@ async function main() {
     await revoke(loadAuth()).catch(() => {});
     if (cfg.repo) spawnSync('git', ['worktree', 'prune'], { cwd: cfg.repo, stdio: 'ignore' });
     clearAll();
-    return console.log(`已收回 Moyik 登录，删掉了 ${configDir()}。助手推过的分支留在你的仓库里，不会动。最后可以运行 npm uninstall -g moyik-seat-kit 删掉程序本身。`);
+    return console.log(`已收回 Moyik 登录，删掉了 ${configDir()}。助手在你仓库里建的 moyik/card-… 本地分支留着，不会动。最后可以运行 npm uninstall -g moyik-seat-kit 删掉程序本身。`);
   }
   fail(HELP);
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- The guide, the card confirmation and the uninstall message describe what the helper does today: a card's change goes back to Moyik as files, within the limits the card states, and nothing is committed or pushed on your computer. The guide also says that the Windows login task may need an administrator terminal to set up.
+- The helper states one version wherever it names itself, the one in `package.json`.
+
 ## 0.3.3
 
 - A task card's change is handed in as files up to what the card allows (up to 100 files, 2 MB in all), no longer at most 5. Binary files and files over the size limit are not handed in, and the helper says so.

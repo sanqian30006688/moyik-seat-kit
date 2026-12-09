@@ -191,6 +191,7 @@ test('a task card for another repository is refused before anything is touched',
 
 test('sign-in with PKCE through the loopback address, then a tool call with refresh', async () => {
   let issued = 0;
+  const named = {};
   const server = createServer(async (req, res) => {
     const origin = `http://127.0.0.1:${server.address().port}`;
     let body = '';
@@ -202,6 +203,7 @@ test('sign-in with PKCE through the loopback address, then a tool call with refr
     if (url.pathname === '/register') {
       const j = JSON.parse(body);
       assert.match(j.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+      Object.assign(named, { registered: j.software_version, signIn: req.headers['user-agent'] });
       return send(201, { client_id: 'cid' });
     }
     if (url.pathname === '/token') {
@@ -211,6 +213,7 @@ test('sign-in with PKCE through the loopback address, then a tool call with refr
       return send(200, { access_token: `a${issued}`, refresh_token: `r${issued}`, expires_in: 3600 });
     }
     if (url.pathname === '/mcp') {
+      named.connector = req.headers['user-agent'];
       if (req.headers.authorization === 'Bearer a1') return send(401, { error: 'unauthorized' });
       return send(200, { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: `ok ${req.headers.authorization}` }] } });
     }
@@ -233,6 +236,15 @@ test('sign-in with PKCE through the loopback address, then a tool call with refr
   assert.equal(saved.refreshToken, 'r2');
   server.close();
   assert.equal(pkcePair().verifier.length, 43);
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(named, { registered: version, signIn: `moyik-seat/${version}`, connector: `moyik-seat/${version}` }, 'one version everywhere: the one in package.json');
+});
+
+test('package-lock.json states the same version as package.json', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  const { version } = read('package.json');
+  const lock = read('package-lock.json');
+  assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
 });
 
 test('a card waits for moyik-seat approve when no one is at a terminal', async () => {
@@ -327,11 +339,13 @@ test('when Moyik takes changes as files, nothing is committed or pushed', async 
   sh(repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
   sh(repo, 'config', `url.${bare}.insteadOf`, 'https://github.com/acme/app.git');
   const t = readWait(card());
+  let shown = '';
   const args = await doCard(t.card, { agent: 'claude', repo }, async (p, o) => {
     spawnSync('mkdir', ['-p', join(o.cwd, 'src')]);
     writeFileSync(join(o.cwd, 'src', 'a.js'), 'x\n');
     return '{"notes":"ok"}';
-  }, () => {}, async () => true, { canPushBranch: false });
+  }, () => {}, async (plan) => ((shown = plan), true), { canPushBranch: false });
+  assert.match(shown, /分支：moyik\/card-c1（从 main 开出，改好的文件交回 Moyik，不在本机提交或推送）/, 'the owner is not told of a push that does not happen');
   assert.deepEqual(args.files, [{ name: 'src/a.js', content: 'x\n' }]);
   assert.notEqual(spawnSync('git', ['rev-parse', '--verify', '--quiet', 'refs/heads/moyik/card-c1'], { cwd: bare }).status, 0, 'no branch pushed');
 });

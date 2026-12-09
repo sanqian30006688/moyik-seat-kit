@@ -1,7 +1,7 @@
-// Carrying out a task card in the owner's own clone, with the owner's own git sign-in.
-// The helper makes the branch Moyik named, lets the owner's AI change only the card's files,
-// runs the owner's own check command, commits and pushes that one branch. It never opens a pull
-// request, never merges, never force-pushes, and never touches any other branch.
+// Carrying out a task card in the owner's own clone. The helper makes the branch Moyik named in a
+// work folder, lets the owner's AI change only the card's files, runs the owner's own check command
+// and hands the changed files in to Moyik. Pushing the branch from here is switched off in run.mjs.
+// It never opens a pull request, never merges, never force-pushes, and never touches any other branch.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
@@ -104,11 +104,11 @@ export function oneLine(text, max = 200) {
 }
 
 /** What the owner is shown before anything runs. */
-export function planText(card, cfg) {
+export function planText(card, cfg, { canPushBranch = true } = {}) {
   return [
     `任务卡：${oneLine(card.title, 120)}（第 ${card.attempt} 次）`,
     `仓库：${oneLine(card.repo.fullName)}，本机目录 ${cfg.repo}`,
-    `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，只推这一个分支）`,
+    `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，${canPushBranch ? '只推这一个分支' : '改好的文件交回 Moyik，不在本机提交或推送'}）`,
     `本机 AI 能改的文件：${card.scope.map((p) => oneLine(p)).join('、')}`,
     card.context.length ? `本机 AI 能看的参考文件：${card.context.map((p) => oneLine(p)).join('、')}` : '',
     `改完后运行的检查命令：${cfg.checkCommand || '（没有设置）'}`,
@@ -136,7 +136,7 @@ export async function doCard(card, cfg, ask, say = () => {}, confirm = async () 
   if (remoteBranch) git(repo, ['fetch', '--quiet', 'origin', `${card.repo.branch}:refs/remotes/origin/${card.repo.branch}`]);
 
   // The owner confirms on this computer before the AI touches anything. Nobody on the website can do this for them.
-  if (!(await confirm(planText(card, { ...cfg, repo })))) return { kind: 'pass', text: '主人没有在本机确认这张任务卡，这次没有动手。' };
+  if (!(await confirm(planText(card, { ...cfg, repo }, { canPushBranch })))) return { kind: 'pass', text: '主人没有在本机确认这张任务卡，这次没有动手。' };
 
   const root = join(configDir(), 'work');
   mkdirSync(root, { recursive: true });
