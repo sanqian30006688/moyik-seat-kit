@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
 import { fromClaudeEvent } from './quota.mjs';
-import { start, findOnPath } from './start.mjs';
+import { start, startOf, findOnPath } from './start.mjs';
 
 const isWin = platform() === 'win32';
 
@@ -125,6 +125,24 @@ export function codexCanSpeak(versionText) {
   return !!m && (Number(m[1]) > 0 || Number(m[2]) >= 59);
 }
 
+/** What the owner is told when this Codex is too old to write speeches, from what `codex --version` printed; '' when it can. */
+export function codexRefusal(versionText) {
+  const found = String(versionText ?? '').trim().slice(0, 40);
+  return codexCanSpeak(found) ? '' : `这台电脑上的 Codex 太旧（${found || '读不到版本'}），关不掉它运行命令的工具，助手不会用它写发言。请把 Codex 更新到 0.59 或更新的版本`;
+}
+
+/** codexRefusal() for the Codex installed here, so setup and status can say it before a turn comes; '' when none is found. */
+export function checkCodex() {
+  let s;
+  try {
+    s = startOf('codex', ['--version'], { env: childEnv() });
+  } catch {
+    return '';
+  }
+  const r = spawnSync(s.file, s.args, { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: childEnv(), ...s.options });
+  return r.error?.code === 'ENOENT' ? '' : codexRefusal(r.stdout);
+}
+
 /**
  * Runs the owner's AI once with `prompt` on stdin and returns its final answer as text.
  * Killed after `minutes`. Output is kept in memory only.
@@ -162,8 +180,8 @@ export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = 
     });
   try {
     if (plan.cmd === 'codex') {
-      const found = (await run(['--version'], '', 30_000)).stdout.trim().slice(0, 40);
-      if (!codexCanSpeak(found)) throw new Error(`这台电脑上的 Codex 太旧（${found || '读不到版本'}），关不掉它运行命令的工具，所以没有让它写发言。请把 Codex 更新到 0.59 或更新的版本`);
+      const refused = codexRefusal((await run(['--version'], '', 30_000)).stdout);
+      if (refused) throw new Error(refused);
     }
     const { code, stdout, stderr } = await run(plan.args, prompt, minutes * 60_000);
     if (code !== 0) {

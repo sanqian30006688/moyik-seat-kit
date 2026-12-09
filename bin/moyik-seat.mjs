@@ -8,7 +8,7 @@ import { loadConfig, saveConfig, loadAuth, saveAuth, clearAuth, clearAll, config
 import { pendingCards, answerCard } from '../seat/confirm.mjs';
 import { store } from '../seat/secrets.mjs';
 import { login, revoke } from '../seat/oauth.mjs';
-import { detectAgents, hasCommand } from '../seat/agents.mjs';
+import { detectAgents, hasCommand, checkCodex } from '../seat/agents.mjs';
 import { readQuota, describe } from '../seat/quota.mjs';
 import { runSeat, agentsOf } from '../seat/run.mjs';
 import { git } from '../seat/card.mjs';
@@ -87,6 +87,8 @@ async function setup() {
     origin: opt.origin ?? loadConfig().origin,
   });
   console.log(`本机 AI：${agents.join('、')}${agents.length > 1 ? '（轮到你时先用有余量的那个）' : ''}。设置存在 ${configDir()}`);
+  const codexTooOld = agents.includes('codex') && checkCodex();
+  if (codexTooOld) console.log(codexTooOld);
   await showQuota({ ...cfg, agents });
   await doLogin(cfg);
   await doTest(cfg);
@@ -136,6 +138,9 @@ async function main() {
   if (cmd === 'status') {
     const auth = loadAuth();
     console.log(JSON.stringify({ ...cfg, signedIn: !!auth?.accessToken, tokenStore: store(), folder: configDir() }, null, 2));
+    // On stderr, so what status prints on stdout stays JSON.
+    const codexTooOld = agentsOf(cfg).includes('codex') && checkCodex();
+    if (codexTooOld) console.error(codexTooOld);
     return;
   }
   if (cmd === 'logout') {

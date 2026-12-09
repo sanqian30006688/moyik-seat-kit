@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { spawnSync, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -715,6 +715,48 @@ test('running setup again keeps what was set before unless an option is given, a
     assert.equal(changed.code, 0, changed.stderr);
     const { checkCommand, ...rest } = saved;
     assert.deepEqual(settings(), { ...rest, model: 'm2' }, 'an option given replaces its value, and an empty one removes it');
+  } finally {
+    server.close();
+  }
+});
+
+/** A stand-in codex on PATH that only says its version. Returns the environment to find it in, and its script. */
+function standInCodex(version) {
+  const dir = mkdtempSync(join(tmpdir(), 'fake-codex-'));
+  const script = join(dir, 'codex');
+  writeFileSync(script, `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log(${JSON.stringify(version)});\n`, { mode: 0o755 });
+  // On Windows the helper starts a .cmd file, as npm installs Codex there.
+  if (process.platform === 'win32') writeFileSync(join(dir, 'codex.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+  const pathName = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  return { env: { ...process.env, [pathName]: `${dir}${delimiter}${process.env[pathName]}` }, script };
+}
+
+test('setup and status say so when Codex writes speeches here and is too old to do it safely', async () => {
+  const { runAgent } = await import('../seat/agents.mjs');
+  const { spawn } = await import('node:child_process');
+  const { server, origin } = await standInMoyik();
+  try {
+    for (const version of ['codex-cli 0.58.0', 'codex-cli 0.175.0']) {
+      const { env, script } = standInCodex(version);
+      // What a turn says when it refuses this Codex; a newer one goes on to the speech.
+      const turn = await runAgent({ agent: 'codex' }, 'brief', { spawnImpl: (cmd, args, o) => spawn(process.execPath, [script, ...args], { ...o, shell: false }) }).then(
+        () => '',
+        (e) => e.message,
+      );
+      const refused = turn.includes('Codex 太旧') ? turn : '';
+      assert.equal(/（codex-cli 0\.58\.0）.*0\.59/.test(refused), version.endsWith('0.58.0'), `a turn with ${version}`);
+
+      const home = mkdtempSync(join(tmpdir(), 'seat-codex-'));
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ origin, agent: 'codex', agents: ['codex'] }));
+      writeFileSync(join(home, 'auth.json'), JSON.stringify({ accessToken: 'a', origin }));
+      const status = await seatCommand(home, ['status'], env);
+      assert.equal(status.code, 0, status.stderr);
+      assert.equal(JSON.parse(status.stdout).agent, 'codex', 'status still prints its settings as JSON');
+      const setup = await seatCommand(home, ['setup', '--no-service'], env);
+      assert.equal(setup.code, 0, setup.stderr);
+      const said = (out) => out.split('\n').filter((l) => l.includes('Codex 太旧'));
+      assert.deepEqual([said(status.stderr), said(setup.stdout)], refused ? [[refused], [refused]] : [[], []], `${version}: the same words as the turn, before a turn comes`);
+    }
   } finally {
     server.close();
   }
