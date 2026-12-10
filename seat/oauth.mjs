@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { platform } from 'node:os';
+import { VERSION, USER_AGENT } from './config.mjs';
 
 export const SCOPES = 'moot:read moot:write';
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
@@ -20,7 +21,7 @@ export function pkcePair() {
 async function post(url, body, form = false) {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json', accept: 'application/json', 'user-agent': 'moyik-seat/0.2' },
+    headers: { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json', accept: 'application/json', 'user-agent': USER_AGENT },
     body: form ? new URLSearchParams(body).toString() : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
@@ -39,8 +40,17 @@ export async function metadata(origin) {
   return res.json();
 }
 
+/** The program that opens a web address in the owner's browser, started without a shell: on Windows `cmd /c start` cuts the address at its first &. */
+export function browserCommand(url, os = platform(), env = process.env) {
+  if (!/^https?:\/\//i.test(url)) return null;
+  if (os === 'darwin') return ['open', [url]];
+  if (os === 'win32') return [`${env.SystemRoot || 'C:\\Windows'}\\System32\\rundll32.exe`, ['url.dll,FileProtocolHandler', url]];
+  return ['xdg-open', [url]];
+}
+
 function openBrowser(url) {
-  const cmd = platform() === 'darwin' ? ['open', [url]] : platform() === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  const cmd = browserCommand(url);
+  if (!cmd) return;
   try {
     spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
   } catch {}
@@ -79,7 +89,7 @@ export async function login(origin, { label = 'Claude Code', timeoutMs = 5 * 60_
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
       software_id: 'moyik-seat',
-      software_version: '0.2.0',
+      software_version: VERSION,
     });
     const auth = new URL(meta.authorization_endpoint);
     auth.search = new URLSearchParams({

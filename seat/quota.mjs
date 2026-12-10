@@ -4,11 +4,9 @@
 // sign-in, an account id, an email or a plan name. What leaves this computer is only: which local
 // AI, how full each window is, and when it resets.
 
-import { spawn } from 'node:child_process';
-import { platform } from 'node:os';
 import { childEnv } from './agents.mjs';
-
-const isWin = platform() === 'win32';
+import { VERSION } from './config.mjs';
+import { start } from './start.mjs';
 
 /** At or above this share of a window used, the AI is "running low". */
 export const LOW_AT = 80;
@@ -103,7 +101,7 @@ export function fromCodexLimits(res) {
  * Starts `cmd args`, writes `lines` as JSON lines, and resolves with the first answer `pick` accepts.
  * Killed after `ms`. Resolves null on any failure: quota is a nice-to-have, never a reason to stop.
  */
-function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = spawn } = {}) {
+function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = start } = {}) {
   return new Promise((resolve) => {
     let done = false;
     let buf = '';
@@ -120,7 +118,7 @@ function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = spawn } = {})
     };
     const timer = setTimeout(() => finish(null), ms);
     try {
-      child = spawnImpl(cmd, args, { shell: isWin, stdio: ['pipe', 'pipe', 'ignore'], env: childEnv(), windowsHide: true });
+      child = spawnImpl(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv(), windowsHide: true });
     } catch {
       return finish(null);
     }
@@ -155,7 +153,8 @@ function askCli(cmd, args, lines, pick, { ms = 20_000, spawnImpl = spawn } = {})
  * changes, this answers null and the helper falls back to what each run reports.
  */
 export async function readClaudeQuota(opts = {}) {
-  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--tools', ''];
+  // Only the member's own settings, as for every run: it starts in whatever folder the terminal is in.
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--setting-sources', 'user', '--tools', ''];
   return askCli(
     'claude',
     args,
@@ -177,7 +176,7 @@ export async function readCodexQuota(opts = {}) {
     'codex',
     ['app-server'],
     [
-      { id: 1, method: 'initialize', params: { clientInfo: { name: 'moyik-seat', version: '0.3.3' } } },
+      { id: 1, method: 'initialize', params: { clientInfo: { name: 'moyik-seat', version: VERSION } } },
       { method: 'initialized' },
       { id: 2, method: 'account/rateLimits/read' },
     ],

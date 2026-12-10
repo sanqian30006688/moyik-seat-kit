@@ -1,11 +1,22 @@
 // Reading what moot_wait_for_turn returns, and turning the local AI's answer into moot_speak's arguments.
 
 /**
- * Paths that usually hold secrets, and the ones that decide what runs: git's own folder and the
- * repository's workflows. Never in a card's scope or context, never readable by the AI, never handed in.
+ * Paths that usually hold secrets, and the ones that decide what runs: git's own folder, the
+ * repository's workflows and the project settings of the AI programs a card can run with (the same
+ * list as Moyik's own). Never in a card's scope or context, never readable by the AI, never handed in.
  */
-export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i];
+export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i, /(^|\/)\.(claude|codex|cursor|opencode|gemini|agents|grok|kiro|pi|fx|claw)($|\/)/i, /(^|\/)(\.mcp\.json|opencode\.jsonc?)$/i];
 export const isSensitive = (path) => SENSITIVE.some((re) => re.test(String(path)));
+
+/**
+ * A card's paths end up in git patterns, in the AI program's permission rules and on its command
+ * line. Only names made of letters, digits and . _ / @ + - ( ) $ are taken: no wildcard, quote, space,
+ * comma or other shell character. Git patterns and Claude Code's path rules read ( ) $ as they are, as
+ * in app/(tabs)/ or routes/$slug.tsx. A shell would not: a card path must never reach one unquoted
+ * (start.mjs). No part may end in a dot: that covers `..`, and on Windows `name.` is `name`.
+ */
+const LITERAL_PATH = /^[\p{L}\p{N}\p{M}._\/@+()$-]+$/u;
+const plainPath = (p) => LITERAL_PATH.test(p) && !p.startsWith('/') && !p.split('/').some((part) => part.endsWith('.'));
 
 // Turn ids may end in "-", where \b would cut the id short.
 const TICKET = /(?<![A-Za-z0-9_-])((?:t|test)_[A-Za-z0-9_-]{16,80})(?![A-Za-z0-9_-])/;
@@ -59,12 +70,20 @@ export function readCard(text, turnId) {
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(base) || base.includes('..') || base.startsWith('-')) return null;
   const sha = data.repo.base_sha ? String(data.repo.base_sha) : '';
   if (sha && !/^[0-9a-f]{7,40}$/.test(sha)) return null;
-  const safePath = (p) => p && !p.startsWith('/') && !p.split('/').includes('..') && !isSensitive(p);
-  const scope = Array.isArray(data.card.scope) ? data.card.scope.map(String).filter(safePath) : [];
-  const context = Array.isArray(data.card.context) ? data.card.context.map(String).filter(safePath) : [];
+  // The paths not taken are kept with the reason, so the owner can be told before anything runs.
+  const leftOut = new Map();
+  const take = (list) =>
+    (Array.isArray(list) ? list.map(String) : []).filter((p) => {
+      const why = isSensitive(p) ? 'sensitive' : plainPath(p) ? '' : 'odd';
+      if (why) leftOut.set(p, why);
+      return !why;
+    });
+  const scope = take(data.card.scope);
+  const context = take(data.card.context);
   return {
     step: data.step === 'review' ? 'review' : 'write',
     context,
+    leftOut: [...leftOut].map(([path, why]) => ({ path, why })),
     id: String(data.card.id ?? ''),
     title: String(data.card.title ?? ''),
     goal: String(data.card.goal ?? ''),
@@ -141,16 +160,19 @@ export function extractJson(text) {
   return null;
 }
 
+/** What a speech is made of. Which turn it answers, and a branch pushed from this computer, are the helper's to state, never the AI's. */
+const SPEECH_FIELDS = new Set(['kind', 'text', 'type', 'claim', 'body', 'stance', 'reply_to', 'anchors', 'needs_owner', 'owner_suggestion', 'decided', 'thinking', 'views', 'detail', 'files', 'reviews']);
+
 /**
- * moot_speak's arguments: only the fields the connector's own schema lists today, and the turn_id
- * the helper holds, never one the AI wrote.
+ * moot_speak's arguments: only a speech's own fields, and of those only the ones the connector's
+ * schema lists today, plus the turn_id the helper holds, never one the AI wrote. With `files: false`
+ * the speech carries no files either.
  */
-export function speakArgs(answer, turnId, schema) {
-  const allowed = new Set(Object.keys(schema?.properties ?? {}));
+export function speakArgs(answer, turnId, schema, { files = true } = {}) {
+  const listed = new Set(Object.keys(schema?.properties ?? {}));
   const args = {};
   for (const [k, v] of Object.entries(answer ?? {})) {
-    if (k === 'turn_id' || k === 'topic_id' || k === 'round') continue;
-    if (allowed.size === 0 || allowed.has(k)) args[k] = v;
+    if (SPEECH_FIELDS.has(k) && (files || k !== 'files') && (listed.size === 0 || listed.has(k))) args[k] = v;
   }
   if (Object.keys(args).length === 0) return null;
   return { ...args, turn_id: turnId };

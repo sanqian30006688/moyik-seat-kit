@@ -1,17 +1,27 @@
-// Carrying out a task card in the owner's own clone, with the owner's own git sign-in.
-// The helper makes the branch Moyik named, lets the owner's AI change only the card's files,
-// runs the owner's own check command, commits and pushes that one branch. It never opens a pull
-// request, never merges, never force-pushes, and never touches any other branch.
+// Carrying out a task card in the owner's own clone. The helper makes the branch Moyik named in a
+// work folder, lets the owner's AI change only the card's files, runs the owner's own check command
+// and hands the changed files in to Moyik. Pushing the branch from here is switched off in run.mjs.
+// It never opens a pull request, never merges, never force-pushes, and never touches any other branch.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configDir } from './config.mjs';
 import { fence, isSensitive } from './brief.mjs';
 import { checkEnv } from './agents.mjs';
+import { startOf } from './start.mjs';
 
-function git(cwd, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+// Git looks for hooks inside core.hooksPath. This file is not a folder, so nothing can be inside it:
+// no hook of the repository runs as a side effect of the helper's own git commands. The hook that
+// watches files is named by a setting of its own, which is emptied. Hooks named in git's settings
+// (Git 2.54 on) are out of core.hooksPath's reach; from Git 2.55 these switches turn them off.
+const HOOK_EVENTS = ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-push', 'pre-auto-gc'];
+const NO_HOOKS = ['-c', `core.hooksPath=${fileURLToPath(import.meta.url)}`, '-c', 'core.fsmonitor=', ...HOOK_EVENTS.flatMap((e) => ['-c', `hook.${e}.enabled=false`])];
+
+export function git(cwd, args, { allowFail = false } = {}) {
+  const s = startOf('git', [...NO_HOOKS, ...args]);
+  const r = spawnSync(s.file, s.args, { cwd, encoding: 'utf8', windowsHide: true, ...s.options });
   if (r.status !== 0 && !allowFail) throw new Error(`git ${args[0]} 失败：${(r.stderr || r.stdout).trim().split('\n').slice(-1)[0] ?? ''}`);
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), raw: r.stdout ?? '' };
 }
@@ -98,20 +108,58 @@ export function editRules(scope) {
   });
 }
 
-/** Text from the card on one line of the owner's screen: no line breaks or control characters that could dress it up as something else. */
+/**
+ * Text from the card on one line of the owner's screen: line breaks, control characters and runs of
+ * blanks become one space, so it cannot dress itself up as another line. Characters that do not show
+ * or that reorder what is displayed are counted in their place: the AI is given them all the same.
+ */
 export function oneLine(text, max = 200) {
-  return String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, max);
+  return String(text ?? '')
+    .replace(/[\p{Cf}\u{E0100}-\u{E01EF}]+/gu, (run) => `〔${[...run].length} 个看不见的字符〕`)
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/** Card text shown whole up to `max` characters; past that, the line says how much is left out. */
+function shown(text, max) {
+  const chars = [...oneLine(text, Infinity)];
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max).join('')}…（后面还有 ${chars.length - max} 个字没有显示，全文在 Moyik 的卡片上）`;
+}
+
+const LEFT_OUT = { sensitive: '可能存有密钥或 git、CI、AI 工具的设置', odd: '不是普通的名字' };
+
+/** The card's paths the helper did not take, grouped by why: up to three of each by name, or only how many. */
+export function leftOutText(leftOut, { named = true } = {}) {
+  const name = (p) => {
+    const chars = [...oneLine(p, Infinity)];
+    return chars.length > 60 ? `${chars.slice(0, 60).join('')}…` : chars.join('') || '（空）';
+  };
+  return Object.entries(LEFT_OUT)
+    .map(([why, text]) => {
+      const paths = leftOut.filter((l) => l.why === why).map((l) => l.path);
+      if (!paths.length) return '';
+      if (!named) return `${paths.length} 个${text}`;
+      return `${paths.slice(0, 3).map(name).join('、')}${paths.length > 3 ? ` 等 ${paths.length} 个` : ''}（${text}）`;
+    })
+    .filter(Boolean)
+    .join('；');
 }
 
 /** What the owner is shown before anything runs. */
-export function planText(card, cfg) {
+export function planText(card, cfg, { canPushBranch = true } = {}) {
   return [
-    `任务卡：${oneLine(card.title, 120)}（第 ${card.attempt} 次）`,
+    `任务卡：${shown(card.title, 300)}（第 ${card.attempt} 次）`,
     `仓库：${oneLine(card.repo.fullName)}，本机目录 ${cfg.repo}`,
-    `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，只推这一个分支）`,
+    `分支：${card.repo.branch}（从 ${card.repo.baseBranch} 开出，${canPushBranch ? '只推这一个分支' : '改好的文件交回 Moyik，不在本机提交或推送'}）`,
     `本机 AI 能改的文件：${card.scope.map((p) => oneLine(p)).join('、')}`,
     card.context.length ? `本机 AI 能看的参考文件：${card.context.map((p) => oneLine(p)).join('、')}` : '',
+    card.leftOut?.length ? `卡片上另有 ${card.leftOut.length} 个路径没有带上：${leftOutText(card.leftOut)}` : '',
     `改完后运行的检查命令：${cfg.checkCommand || '（没有设置）'}`,
+    // The card's own words, which the AI is told to follow. The bounds are wide, so normally all of them are here.
+    `卡片写给本机 AI 的目标：${shown(card.goal, 5000) || '（没有写）'}`,
+    ...card.acceptance.slice(0, 30).map((a, i) => `卡片的验收条件 ${i + 1}：${shown(a, 500)}`),
+    card.acceptance.length > 30 ? `另有 ${card.acceptance.length - 30} 条验收条件没有显示，全文在 Moyik 的卡片上` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -136,7 +184,7 @@ export async function doCard(card, cfg, ask, say = () => {}, confirm = async () 
   if (remoteBranch) git(repo, ['fetch', '--quiet', 'origin', `${card.repo.branch}:refs/remotes/origin/${card.repo.branch}`]);
 
   // The owner confirms on this computer before the AI touches anything. Nobody on the website can do this for them.
-  if (!(await confirm(planText(card, { ...cfg, repo })))) return { kind: 'pass', text: '主人没有在本机确认这张任务卡，这次没有动手。' };
+  if (!(await confirm(planText(card, { ...cfg, repo }, { canPushBranch })))) return { kind: 'pass', text: '主人没有在本机确认这张任务卡，这次没有动手。' };
 
   const root = join(configDir(), 'work');
   mkdirSync(root, { recursive: true });
@@ -187,14 +235,14 @@ export async function doCard(card, cfg, ask, say = () => {}, confirm = async () 
 
     git(dir, ['add', '-A', '--', ...kept.map((f) => f.path)]);
     const title = card.title.replace(/[\r\n]+/g, ' ').slice(0, 72);
-    git(dir, ['commit', '--quiet', '-m', `${title}\n\nMoyik card ${card.id}, attempt ${card.attempt}`]);
+    git(dir, ['commit', '--quiet', '--no-verify', '-m', `${title}\n\nMoyik card ${card.id}, attempt ${card.attempt}`]);
     const head = git(dir, ['rev-parse', 'HEAD']).out;
 
     // Checked again right before pushing: the branch Moyik named, with its prefix, and the one checked out here.
     if (!/^moyik\/card-[A-Za-z0-9_-]{1,64}$/.test(card.repo.branch) || git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).out !== card.repo.branch) {
       throw new Error('分支名对不上，没有推送');
     }
-    const pushed = git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${card.repo.branch}`], { allowFail: true });
+    const pushed = git(dir, ['push', '--quiet', '--no-verify', 'origin', `HEAD:refs/heads/${card.repo.branch}`], { allowFail: true });
     if (pushed.ok) {
       return { branch: { name: card.repo.branch, head_sha: head, ...(tests ? { tests } : {}), notes: notes.slice(0, 2000) } };
     }

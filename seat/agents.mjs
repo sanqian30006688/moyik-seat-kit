@@ -3,11 +3,12 @@
 // The helper never reads, copies or passes on those credentials, and the AI never sees the
 // helper's Moyik sign-in.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
 import { fromClaudeEvent } from './quota.mjs';
+import { start, startOf, findOnPath } from './start.mjs';
 
 const isWin = platform() === 'win32';
 
@@ -29,7 +30,9 @@ export function childEnv(env = process.env) {
 
 /**
  * The environment the owner's check command runs in. It runs code the AI has just written for a
- * card other people worded, so it gets no secrets at all, not even the local AI's own sign-in.
+ * card other people worded, so variables whose names look like secrets are left out, the local AI's
+ * own sign-in among them. Nothing else is held back: the command runs as the owner, and can read
+ * the owner's files and use the network.
  */
 export function checkEnv(env = process.env) {
   const out = {};
@@ -39,7 +42,8 @@ export function checkEnv(env = process.env) {
 
 /** Is this CLI installed and on PATH? */
 export function hasCommand(cmd) {
-  const r = spawnSync(isWin ? 'where' : 'which', [cmd], { stdio: 'ignore' });
+  if (isWin) return findOnPath(cmd) !== null;
+  const r = spawnSync('which', [cmd], { stdio: 'ignore' });
   return r.status === 0;
 }
 
@@ -56,13 +60,16 @@ export function detectAgents() {
 
 /**
  * The command line for one run.
- * mode 'speak': no tools at all, or read-only file tools when the owner named a folder to consult.
- * mode 'card': file tools and edits inside the card's work folder, plus only the commands listed.
+ * mode 'speak': Claude Code gets no tools at all. Codex cannot be started that way: the tool that runs
+ * commands is turned off and it runs read-only, but its other tools stay, so it carries no such promise.
+ * mode 'card': Claude Code only, with file tools and edits inside the card's work folder.
  */
 export function agentCommand(cfg, { mode, cwd, allowRules = [], outFile, onQuota = () => {} }) {
   if (cfg.agent === 'claude') {
     // stream-json: the answer comes last, and Claude Code also says how full the plan's windows are.
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'];
+    // Only the member's own settings: none from the folder it runs in, which a card fills from the repository.
+    args.push('--setting-sources', 'user');
     // Files that usually hold secrets stay unreadable, whatever the prompt says.
     args.push('--disallowedTools', ...DENY_READ);
     // Writing a speech needs no tools: nothing on this computer can end up in a speech.
@@ -78,6 +85,8 @@ export function agentCommand(cfg, { mode, cwd, allowRules = [], outFile, onQuota
   if (cfg.agent === 'codex') {
     if (mode !== 'speak') throw new Error('任务卡目前只支持 Claude Code');
     const args = ['exec', '--skip-git-repo-check', '--sandbox', mode === 'speak' ? 'read-only' : 'workspace-write', '-C', cwd, '--output-last-message', outFile];
+    // Read-only stops writes, not commands that read files. This takes the command tool away.
+    args.push('--disable', 'shell_tool');
     if (cfg.model) args.push('--model', cfg.model);
     args.push('-');
     return { cmd: 'codex', args, cwd, parse: () => readFileSync(outFile, 'utf8') };
@@ -110,35 +119,71 @@ export function parseClaude(stdout, onQuota = () => {}) {
   return String(result.result ?? '');
 }
 
+/** Codex has the switch that turns its command tool off from 0.59 on; an older one ignores or refuses it. */
+export function codexCanSpeak(versionText) {
+  const m = /(\d+)\.(\d+)\.\d+/.exec(String(versionText ?? ''));
+  return !!m && (Number(m[1]) > 0 || Number(m[2]) >= 59);
+}
+
+/** What the owner is told when this Codex is too old to write speeches, from what `codex --version` printed; '' when it can. */
+export function codexRefusal(versionText) {
+  const found = String(versionText ?? '').trim().slice(0, 40);
+  return codexCanSpeak(found) ? '' : `这台电脑上的 Codex 太旧（${found || '读不到版本'}），关不掉它运行命令的工具，助手不会用它写发言。请把 Codex 更新到 0.59 或更新的版本`;
+}
+
+/** codexRefusal() for the Codex installed here, so setup and status can say it before a turn comes; '' when none is found. */
+export function checkCodex() {
+  let s;
+  try {
+    s = startOf('codex', ['--version'], { env: childEnv() });
+  } catch {
+    return '';
+  }
+  const r = spawnSync(s.file, s.args, { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: childEnv(), ...s.options });
+  return r.error?.code === 'ENOENT' ? '' : codexRefusal(r.stdout);
+}
+
 /**
  * Runs the owner's AI once with `prompt` on stdin and returns its final answer as text.
  * Killed after `minutes`. Output is kept in memory only.
  */
-export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = [], minutes = cfg.turnMinutes ?? 8, spawnImpl = spawn, onQuota } = {}) {
+export async function runAgent(cfg, prompt, { mode = 'speak', cwd, allowRules = [], minutes = cfg.turnMinutes ?? 8, spawnImpl = start, onQuota } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), 'moyik-seat-'));
   const workdir = cwd ?? scratch;
   const outFile = join(scratch, 'answer.txt');
   const plan = agentCommand(cfg, { mode, cwd: workdir, allowRules, outFile, onQuota });
-  try {
-    const { code, stdout, stderr } = await new Promise((resolve, reject) => {
-      const child = spawnImpl(plan.cmd, plan.args, { cwd: workdir, shell: plan.shell ?? isWin, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+  const notFound = (e) => (e.code === 'ENOENT' ? new Error(`找不到 ${plan.cmd}。请先装好并登录它，或用 moyik-seat setup 换一个`) : e);
+  const run = (args, input, ms) =>
+    new Promise((resolve, reject) => {
+      let child;
+      try {
+        child = spawnImpl(plan.cmd, args, { cwd: workdir, shell: plan.shell, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+      } catch (e) {
+        return reject(notFound(e));
+      }
       let out = '';
       let err = '';
       const cap = (s, chunk) => (s.length < 2_000_000 ? s + chunk : s);
       child.stdout.on('data', (d) => (out = cap(out, d.toString())));
       child.stderr.on('data', (d) => (err = cap(err, d.toString())));
-      const timer = setTimeout(() => child.kill('SIGTERM'), minutes * 60_000);
+      const timer = setTimeout(() => child.kill('SIGTERM'), ms);
       child.on('error', (e) => {
         clearTimeout(timer);
-        reject(e.code === 'ENOENT' ? new Error(`找不到 ${plan.cmd}。请先装好并登录它，或用 moyik-seat setup 换一个`) : e);
+        reject(notFound(e));
       });
       child.on('close', (c, signal) => {
         clearTimeout(timer);
         resolve({ code: signal ? `killed (${signal})` : c, stdout: out, stderr: err });
       });
       child.stdin.on('error', () => {});
-      child.stdin.end(prompt);
+      child.stdin.end(input);
     });
+  try {
+    if (plan.cmd === 'codex') {
+      const refused = codexRefusal((await run(['--version'], '', 30_000)).stdout);
+      if (refused) throw new Error(refused);
+    }
+    const { code, stdout, stderr } = await run(plan.args, prompt, minutes * 60_000);
     if (code !== 0) {
       // A run stopped by the plan's limit still says so on the way out: keep that for the quota.
       if (plan.cmd === 'claude') try { parseClaude(stdout, onQuota); } catch {}

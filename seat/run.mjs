@@ -3,8 +3,8 @@
 
 import { Connector, NeedsLogin } from './mcp.mjs';
 import { readWait, speechPrompt, extractJson, speakArgs } from './brief.mjs';
-import { runAgent } from './agents.mjs';
-import { doCard } from './card.mjs';
+import { runAgent, checkCodex } from './agents.mjs';
+import { doCard, leftOutText } from './card.mjs';
 import { askOwner } from './confirm.mjs';
 import { loadAuth, saveAuth, loadSeen, saveSeen, log, shortId } from './config.mjs';
 import { readQuota, pickAgent, nextReset, reportArgs, describe, stateOf } from './quota.mjs';
@@ -13,9 +13,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Handles one turn. Returns a word for the log. Exported for tests. */
 export async function handleTurn(conn, cfg, turn, { ask = (p, o) => runAgent(cfg, p, o), speakSchema, confirm = (plan) => askOwner(turn.card, plan, { log }) } = {}) {
-  // A card's review step, or a card that names no files, is answered like a speech: from the brief, with no tools.
+  // A card's review step, or a card that names no files, is answered like a speech: from the brief alone.
   const works = turn.card && turn.card.step === 'write' && turn.card.scope.length > 0;
-  if (turn.card && !works) log(turn.card.step === 'review' ? '任务卡的审阅轮，按发言处理' : '这张任务卡没写能改哪些文件，不在本机仓库动手，按发言处理');
+  if (turn.card && !works) {
+    const left = turn.card.leftOut ?? [];
+    log(
+      turn.card.step === 'review'
+        ? '任务卡的审阅轮，按发言处理'
+        : left.length
+          ? `这张任务卡没有能改的文件（卡片上的 ${left.length} 个路径没有带上：${leftOutText(left, { named: false })}），不在本机仓库动手，按发言处理`
+          : '这张任务卡没写能改哪些文件，不在本机仓库动手，按发言处理',
+    );
+  }
   if (works) {
     // Moyik now takes card branches only from the member's own fork, which the helper cannot push to yet; files it can hand in.
     const canPushBranch = false;
@@ -26,7 +35,8 @@ export async function handleTurn(conn, cfg, turn, { ask = (p, o) => runAgent(cfg
   const prompt = speechPrompt(turn.brief);
   let answer = extractJson(await ask(prompt, { mode: 'speak' }));
   if (!answer) answer = extractJson(await ask(`${prompt}\n上一次没有输出合法的 JSON。这次只输出 JSON 对象本身。`, { mode: 'speak' }));
-  const args = answer && speakArgs(answer, turn.turnId, speakSchema);
+  // At a card's turn, files would be the card's change, which goes in only through doCard, after the owner's yes here.
+  const args = answer && speakArgs(answer, turn.turnId, speakSchema, { files: !turn.card });
   if (!args) throw new Error('本机 AI 没有给出能交的发言，这一轮没有交（Moyik 会按席位设置处理）');
   const reply = await conn.call('moot_speak', args);
   // moot_speak asks for a second hand-in when the round was never read; the helper always read it first.
@@ -108,7 +118,12 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
   if (!tools.some((t) => t.name === 'moot_wait_for_turn')) throw new Error('Moyik 连接器没有 moot_wait_for_turn，可能这次登录没有给读取权限');
   const keeper = new QuotaKeeper(cfg, conn, { canReport: tools.some((t) => t.name === 'moot_report_quota') });
   await keeper.refresh(true);
+  // A Codex too old to write speeches is passed over when another AI here can write them. Alone it
+  // is still picked, so each turn's log says why nothing was handed in.
+  const oldCodex = keeper.agents.length > 1 && keeper.agents.includes('codex') ? checkCodex() : '';
+  const usable = (a) => !(oldCodex && a === 'codex');
   log(`座位助手已开始守候（本机 AI：${keeper.agents.join('、')}${cfg.groupId ? '，只守一个空间' : ''}）`);
+  if (oldCodex) log(oldCodex);
   if (Object.keys(keeper.quotas).length) log(`额度：${keeper.line()}`);
   let spentLogged = false;
 
@@ -119,7 +134,7 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
     await keeper.refresh();
     // Every local AI is spent: do not take turns nobody here can write. Moyik already knows and
     // asks the member's other AI, or the stand-in, instead. Look again when a window resets.
-    if (!keeper.pick()) {
+    if (!keeper.pick(usable)) {
       const reset = nextReset(keeper.quotas);
       if (!spentLogged) log(`本机 AI 额度都用完了，先不接轮次${reset ? `，${new Date(reset).toLocaleString()} 后再看` : ''}`);
       spentLogged = true;
@@ -155,7 +170,7 @@ export async function runSeat(cfg, { once = false, signal } = {}) {
       try {
         // Task cards need Claude Code; a speech can be written by whichever local AI has room.
         const works = wait.card && wait.card.step === 'write' && wait.card.scope.length > 0;
-        const agent = keeper.pick((a) => !works || a === 'claude') ?? (works ? 'claude' : keeper.agents[0]);
+        const agent = keeper.pick((a) => usable(a) && (!works || a === 'claude')) ?? (works ? 'claude' : keeper.agents[0]);
         const turnCfg = { ...cfg, agent };
         if (keeper.agents.length > 1) log(`这一轮由 ${agent} 来写`);
         const ask = (p, o) => runAgent(turnCfg, p, { ...o, onQuota: (q) => keeper.seen(q).catch(() => {}) });

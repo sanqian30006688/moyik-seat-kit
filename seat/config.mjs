@@ -8,6 +8,10 @@ import { keychainGet, keychainSet, keychainDelete } from './secrets.mjs';
 
 export const DEFAULT_ORIGIN = 'https://moyik.com';
 
+/** The helper's version, read from package.json so every place that states it says the same. */
+export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+export const USER_AGENT = `moyik-seat/${VERSION}`;
+
 export function configDir() {
   if (process.env.MOYIK_SEAT_HOME) return process.env.MOYIK_SEAT_HOME;
   if (platform() === 'win32' && process.env.APPDATA) return join(process.env.APPDATA, 'moyik-seat');
@@ -59,12 +63,12 @@ export function loadConfig() {
   return { origin: DEFAULT_ORIGIN, agent: 'claude', turnMinutes: 8, ...(readJson('config.json') ?? {}) };
 }
 
-/** @param {Partial<SeatConfig>} patch */
+/** @param {Partial<SeatConfig>} patch  A key left undefined keeps what is saved; an empty string removes it, and its default applies again. */
 export function saveConfig(patch) {
-  const next = { ...loadConfig(), ...patch };
+  const next = { ...loadConfig(), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
   for (const [k, v] of Object.entries(next)) if (v === undefined || v === '') delete next[k];
   writeJson('config.json', next);
-  return next;
+  return loadConfig();
 }
 
 /** The Moyik sign-in: from the keychain, or from auth.json (mode 600) where there is no keychain. */
