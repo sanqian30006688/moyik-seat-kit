@@ -327,6 +327,9 @@ test('secret-bearing paths never enter a card, are unreadable, and are never han
   const { isSensitive } = await import('../seat/brief.mjs');
   for (const p of ['.env', 'app/.env.local', 'certs/server.pem', '.ssh/id_rsa', 'config/credentials.json', 'secrets/x']) assert.ok(isSensitive(p), p);
   for (const p of ['src/env.ts', 'docs/secretary.md', 'src/keyboard.ts']) assert.ok(!isSensitive(p), p);
+  // The project settings of the other AI programs a card can run with, which Moyik refuses in a hand-in too.
+  for (const p of ['.cursor/rules/x.mdc', 'pkg/.opencode/plugin.ts', 'opencode.json', 'pkg/opencode.jsonc', '.gemini/settings.json', '.agents/skills/x.md', '.kiro/steering.md', '.grok/x', '.pi/x', '.fx/x', '.claw/x']) assert.ok(isSensitive(p), p);
+  for (const p of ['src/cursor/index.ts', 'docs/opencode.md', 'src/agents.ts']) assert.ok(!isSensitive(p), p);
   const c = readCard(card({ card: { id: 'c', title: 't', scope: ['src/', '.env'], context: ['config/credentials.json', 'README'] } }), TICKET);
   assert.deepEqual(c.scope, ['src/']);
   assert.deepEqual(c.context, ['README']);

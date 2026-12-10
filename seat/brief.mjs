@@ -2,10 +2,10 @@
 
 /**
  * Paths that usually hold secrets, and the ones that decide what runs: git's own folder, the
- * repository's workflows and the AI tools' own settings. Never in a card's scope or context, never
- * readable by the AI, never handed in.
+ * repository's workflows and the project settings of the AI programs a card can run with (the same
+ * list as Moyik's own). Never in a card's scope or context, never readable by the AI, never handed in.
  */
-export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i, /(^|\/)\.(claude|codex)($|\/)/i, /(^|\/)\.mcp\.json($|\/)/i];
+export const SENSITIVE = [/(^|\/)\.git($|\/)/i, /(^|\/)\.github\/(workflows|actions)($|\/)/i, /(^|\/)\.env($|[.\/])/i, /(^|\/)\.(ssh|aws|gnupg|docker|kube|npmrc|netrc|pypirc|git-credentials)($|\/)/i, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)/i, /(^|\/)(credentials|secrets?)(\.[a-z]+)?($|\/)/i, /(^|\/)\.(claude|codex|cursor|opencode|gemini|agents|grok|kiro|pi|fx|claw)($|\/)/i, /(^|\/)(\.mcp\.json|opencode\.jsonc?)$/i];
 export const isSensitive = (path) => SENSITIVE.some((re) => re.test(String(path)));
 
 /**
